@@ -22,6 +22,23 @@ type AiResult = {
   changes: Array<{ type: "add" | "remove"; value: string }>;
 };
 
+type ProviderConfig = {
+  id: "openai" | "deepseek" | "moonshot" | "custom";
+  name: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+};
+
+const providerPresets: Record<ProviderConfig["id"], Omit<ProviderConfig, "apiKey">> = {
+  openai: { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-5-mini" },
+  deepseek: { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
+  moonshot: { id: "moonshot", name: "Moonshot", baseUrl: "https://api.moonshot.cn/v1", model: "moonshot-v1-8k" },
+  custom: { id: "custom", name: "OpenAI 兼容服务", baseUrl: "", model: "" },
+};
+
+const defaultProvider: ProviderConfig = { ...providerPresets.openai, apiKey: "" };
+
 const suggestions: Record<string, Suggestion> = {
   natural: {
     action: "自然化表达",
@@ -188,7 +205,7 @@ function DraftGenerating() {
   );
 }
 
-function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: () => void }) {
+function ContextChat({ mode, onApply, provider }: { mode: "outline" | "writing"; onApply: () => void; provider: ProviderConfig }) {
   const isOutline = mode === "outline";
   const scopes = isOutline ? ["当前章节", "整个大纲"] : ["选中文字", "当前章节", "整篇文章"];
   const [scope, setScope] = useState(scopes[isOutline ? 1 : 1]);
@@ -223,6 +240,8 @@ function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: 
           operation: isOutline ? "outline" : "rewrite",
           scope,
           instruction: value,
+          context: { title: "AI Agent 不会杀死 SaaS", audience: "产品经理 / 创业者" },
+          provider: provider.apiKey ? provider : undefined,
         }),
       });
       if (!response.ok) throw new Error("AI request failed");
@@ -237,7 +256,7 @@ function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: 
 
   return (
     <div className="context-chat">
-      <div className="chat-heading"><div><span className="spark">✦</span><strong>{isOutline ? "与 AI 调整大纲" : "与 AI 一起改稿"}</strong></div><span className="context-badge">已读取全文</span></div>
+      <div className="chat-heading"><div><span className="spark">✦</span><strong>{isOutline ? "与 AI 调整大纲" : "与 AI 一起改稿"}</strong></div><span className={`context-badge ${provider.apiKey ? "live" : ""}`}>{provider.apiKey ? provider.name : "演示模式"}</span></div>
       <div className="scope-row"><span>作用范围</span><div>{scopes.map((item) => <button key={item} className={scope === item ? "active" : ""} onClick={() => setScope(item)}>{item}</button>)}</div></div>
       <div className="chat-thread">
         <div className="chat-message user"><span>{request}</span></div>
@@ -259,6 +278,76 @@ function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: 
   );
 }
 
+function ProviderSettings({ current, onSave, onClose }: { current: ProviderConfig; onSave: (config: ProviderConfig) => void; onClose: () => void }) {
+  const [draft, setDraft] = useState(current);
+  const [showKey, setShowKey] = useState(false);
+  const [testState, setTestState] = useState<"idle" | "testing" | "success" | "error">("idle");
+  const [testMessage, setTestMessage] = useState("");
+
+  const chooseProvider = (id: ProviderConfig["id"]) => {
+    const preset = providerPresets[id];
+    setDraft({ ...preset, apiKey: draft.apiKey });
+    setTestState("idle");
+  };
+
+  const testConnection = async () => {
+    setTestState("testing");
+    setTestMessage("正在请求模型…");
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ operation: "test", provider: draft }),
+      });
+      const payload = await response.json() as { summary?: string; error?: string };
+      if (!response.ok) throw new Error(payload.error || "连接失败");
+      setTestState("success");
+      setTestMessage(payload.summary || "连接成功");
+    } catch (error) {
+      setTestState("error");
+      setTestMessage(error instanceof Error ? error.message : "连接失败");
+    }
+  };
+
+  const save = () => {
+    if (!draft.baseUrl.trim() || !draft.model.trim() || !draft.apiKey.trim()) {
+      setTestState("error");
+      setTestMessage("请完整填写 API 地址、模型和 API Key");
+      return;
+    }
+    onSave({ ...draft, baseUrl: draft.baseUrl.trim().replace(/\/+$/, ""), model: draft.model.trim(), apiKey: draft.apiKey.trim() });
+  };
+
+  return (
+    <div className="settings-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="provider-settings" role="dialog" aria-modal="true" aria-label="AI 服务商设置">
+        <header><div><span className="settings-kicker">WENLIAN SETTINGS</span><h2>AI 服务商</h2><p>配置后，大纲与写作助手将直接调用你的模型。</p></div><button onClick={onClose} aria-label="关闭设置">×</button></header>
+
+        <div className="provider-choices">
+          {(Object.keys(providerPresets) as ProviderConfig["id"][]).map((id) => (
+            <button key={id} className={draft.id === id ? "active" : ""} onClick={() => chooseProvider(id)}>
+              <span>{id === "openai" ? "OA" : id === "deepseek" ? "DS" : id === "moonshot" ? "MK" : "⌘"}</span>
+              <strong>{providerPresets[id].name}</strong>
+              {draft.id === id && <em>✓</em>}
+            </button>
+          ))}
+        </div>
+
+        <div className="provider-form">
+          <label><span>显示名称</span><input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+          <label><span>API 地址</span><input value={draft.baseUrl} onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })} placeholder="https://api.example.com/v1" /></label>
+          <label><span>模型</span><input value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.target.value })} placeholder="model-name" /></label>
+          <label><span>API Key</span><div className="key-field"><input type={showKey ? "text" : "password"} value={draft.apiKey} onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })} placeholder="sk-..." autoComplete="off" /><button onClick={() => setShowKey(!showKey)}>{showKey ? "隐藏" : "显示"}</button></div></label>
+        </div>
+
+        <div className="credential-note"><span>◈</span><p><strong>密钥仅保存在这台设备的浏览器中</strong><br />文炼不会将 API Key 写入文章数据库或代码库。发起 AI 请求时，密钥会通过 HTTPS 传给服务端代理。</p></div>
+        {testState !== "idle" && <div className={`connection-result ${testState}`}><span>{testState === "testing" ? "…" : testState === "success" ? "✓" : "!"}</span>{testMessage}</div>}
+        <footer><button className="remove-config" onClick={() => { localStorage.removeItem("wenlian.ai-provider.v1"); onSave(defaultProvider); }}>清除配置</button><div><button className="test-provider" onClick={() => void testConnection()} disabled={testState === "testing"}>测试连接</button><button className="save-provider" onClick={save}>保存并启用</button></div></footer>
+      </section>
+    </div>
+  );
+}
+
 export default function Home() {
   const [activeStep, setActiveStep] = useState("创意");
   const [activeSection, setActiveSection] = useState(0);
@@ -271,6 +360,8 @@ export default function Home() {
   const [draftStatus, setDraftStatus] = useState<"idle" | "generating" | "ready">("idle");
   const [articleId, setArticleId] = useState<string | null>(null);
   const [revision, setRevision] = useState(1);
+  const [provider, setProvider] = useState<ProviderConfig>(defaultProvider);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -307,6 +398,23 @@ export default function Home() {
     void loadArticle();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("wenlian.ai-provider.v1");
+      if (stored) setProvider(JSON.parse(stored) as ProviderConfig);
+    } catch {
+      localStorage.removeItem("wenlian.ai-provider.v1");
+    }
+  }, []);
+
+  const saveProvider = (config: ProviderConfig) => {
+    setProvider(config);
+    if (config.apiKey) localStorage.setItem("wenlian.ai-provider.v1", JSON.stringify(config));
+    else localStorage.removeItem("wenlian.ai-provider.v1");
+    setSettingsOpen(false);
+    setToast(config.apiKey ? `${config.name} 已启用` : "已切换为演示模式");
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -413,6 +521,7 @@ export default function Home() {
         </div>
 
         <div className="top-actions">
+          <button className={`ai-settings-button ${provider.apiKey ? "configured" : ""}`} onClick={() => setSettingsOpen(true)}><span /> AI 设置</button>
           <button className="ghost-button" onClick={() => void saveVersion()}>保存版本</button>
           <button className="preview-button" onClick={() => setPreviewOpen(true)}>
             <span className="phone-icon">▯</span> 微信预览
@@ -592,7 +701,7 @@ export default function Home() {
               <div className="insight-card amber"><div className="insight-icon">例</div><div><strong>第四节需要具体案例</strong><p>建议从 CRM、报销和 BI 中选择两个场景。</p><button onClick={() => setToast("已在第四节加入案例提示")}> 接受建议 →</button></div></div>
               <div className="insight-card"><div className="insight-icon blue">短</div><div><strong>第三节标题稍抽象</strong><p>可以把“能力”进一步落到可调用的 API 上。</p><button onClick={() => setToast("已生成 3 个章节标题")}> 重写标题 →</button></div></div>
               <div className="outline-balance"><div className="section-title">篇幅分配</div>{[26,18,22,21,13].map((value, index) => <div key={index}><span>0{index + 1}</span><i><b style={{width: `${value * 3}%`}} /></i><em>{value}%</em></div>)}</div>
-              <ContextChat mode="outline" onApply={() => setToast("大纲已更新，可随时撤销")} />
+              <ContextChat mode="outline" provider={provider} onApply={() => setToast("大纲已更新，可随时撤销")} />
             </div>
           </> : <>
           <div className="right-tabs">
@@ -647,7 +756,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <ContextChat mode="writing" onApply={() => { runAction("natural"); setToast("修改建议已放到正文 Diff 中"); }} />
+              <ContextChat mode="writing" provider={provider} onApply={() => { runAction("natural"); setToast("修改建议已放到正文 Diff 中"); }} />
             </div>
           ) : (
             <div className="review-content">
@@ -704,6 +813,8 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      {settingsOpen && <ProviderSettings current={provider} onSave={saveProvider} onClose={() => setSettingsOpen(false)} />}
 
       {toast && <div className="toast"><span>✓</span>{toast}</div>}
     </main>

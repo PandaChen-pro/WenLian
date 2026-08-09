@@ -26,6 +26,7 @@ test("server-renders the WenLian workbench", async () => {
   assert.match(html, /大纲/);
   assert.match(html, /写作/);
   assert.match(html, /优化/);
+  assert.match(html, /AI 设置/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });
 
@@ -41,6 +42,8 @@ test("ships durable article and AI API routes", async () => {
   assert.match(schema, /articleVersions/);
   assert.match(schema, /idx_articles_owner_updated/);
   assert.match(aiRoute, /development-adapter/);
+  assert.match(aiRoute, /chat\/completions/);
+  assert.match(aiRoute, /API 地址必须使用 HTTPS/);
   assert.match(articleRoute, /createArticle/);
   await access(new URL("../drizzle/0000_moaning_shen.sql", import.meta.url));
 });
