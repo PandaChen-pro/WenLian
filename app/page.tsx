@@ -17,9 +17,21 @@ type PersistedArticle = {
   updated_at: string;
 };
 
+type IdeaCandidate = { score: number; tag: string; title: string; angle: string; type: string; hook: string };
+
 type AiResult = {
   summary: string;
   changes: Array<{ type: "add" | "remove"; value: string }>;
+  ideas?: IdeaCandidate[];
+  draft?: GeneratedDraft;
+  issues?: Array<{ severity: string; title: string; evidence: string; suggestion: string }>;
+  outline?: Array<{ heading: string; summary: string }>;
+};
+
+type GeneratedDraft = {
+  title: string;
+  deck: string;
+  sections: Array<{ heading: string; body: string }>;
 };
 
 type ProviderConfig = {
@@ -71,7 +83,7 @@ const outline = [
 
 const stageOrder = ["创意", "大纲", "写作", "优化"];
 
-const ideaCards = [
+const ideaCards: IdeaCandidate[] = [
   {
     score: 92,
     tag: "核心推荐",
@@ -98,15 +110,46 @@ const ideaCards = [
   },
 ];
 
-function IdeaWorkspace({ onNext, setToast }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void }) {
+function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void }) {
   const [selected, setSelected] = useState(0);
   const [prompt, setPrompt] = useState("最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。");
+  const [cards, setCards] = useState([...ideaCards]);
+  const [generating, setGenerating] = useState(false);
+
+  const regenerate = async () => {
+    if (!provider.apiKey) return onNeedProvider();
+    if (!prompt.trim()) return setToast("请先输入你想写的内容");
+    setGenerating(true);
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: "ideate",
+          scope: "选题方向",
+          instruction: "生成 3 个差异明显、适合公众号的选题方向",
+          context: { idea: prompt, audience: "产品经理 / 创业者", goal: "建立认知 · 引发讨论" },
+          provider,
+        }),
+      });
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "选题生成失败");
+      if (!payload.ideas || payload.ideas.length < 3) throw new Error("模型返回的选题不完整");
+      setCards(payload.ideas.slice(0, 3));
+      setSelected(0);
+      setToast("已使用真实模型生成 3 个选题方向");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "选题生成失败");
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   return (
     <div className="stage-canvas idea-canvas">
       <div className="stage-heading">
         <div><span className="stage-number">01 / 创意</span><h1>从一个模糊的想法开始</h1><p>告诉文炼你最近在关注什么，我们一起把它变成值得展开的文章角度。</p></div>
-        <span className="stage-note">已为你生成 3 个方向</span>
+        <span className="stage-note">{provider.apiKey ? `${provider.name} 已就绪` : "配置 AI 后可生成新方向"}</span>
       </div>
 
       <div className="idea-prompt-card">
@@ -114,13 +157,13 @@ function IdeaWorkspace({ onNext, setToast }: { onNext: (idea: string, title: str
         <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} aria-label="输入创作想法" />
         <div className="prompt-footer">
           <div><button>科技 / AI</button><button>产品经理</button><button>建立认知</button></div>
-          <button className="regenerate-button" onClick={() => setToast("已重新生成 3 个选题方向")}>✦ 重新生成</button>
+          <button className="regenerate-button" disabled={generating} onClick={() => void regenerate()}>✦ {generating ? "正在生成…" : "重新生成"}</button>
         </div>
       </div>
 
-      <div className="ideas-header"><div><strong>为你挑了 3 个角度</strong><span>点击卡片查看它为什么值得写</span></div><button onClick={() => setToast("已换一组方向")}> ↻ 换一组</button></div>
+      <div className="ideas-header"><div><strong>{provider.apiKey ? "当前选题方向" : "示例选题方向"}</strong><span>点击卡片查看它为什么值得写</span></div><button disabled={generating} onClick={() => void regenerate()}> ↻ 换一组</button></div>
       <div className="idea-grid">
-        {ideaCards.map((idea, index) => (
+        {cards.map((idea, index) => (
           <button key={idea.title} className={`idea-card ${selected === index ? "selected" : ""}`} onClick={() => setSelected(index)}>
             <div className="idea-card-top"><span>{idea.tag}</span><strong>{idea.score}<small>/100</small></strong></div>
             <h2>{idea.title}</h2>
@@ -130,35 +173,53 @@ function IdeaWorkspace({ onNext, setToast }: { onNext: (idea: string, title: str
           </button>
         ))}
       </div>
-      <div className="stage-footer"><span>你可以继续调整选中的标题</span><button onClick={() => onNext(prompt, ideaCards[selected].title)}>用这个方向生成大纲 <b>→</b></button></div>
+      <div className="stage-footer"><span>你可以继续调整选中的标题</span><button onClick={() => onNext(prompt, cards[selected].title)}>用这个方向生成大纲 <b>→</b></button></div>
     </div>
   );
 }
 
-function OutlineWorkspace({ onNext, setToast }: { onNext: (sections: string[][]) => void; setToast: (message: string) => void }) {
-  const [sections, setSections] = useState([
-    ["01", "Agent 正在成为新的软件入口", "用交互路径的变化引出核心问题，给出文章的主要判断。"],
-    ["02", "SaaS 的旧交互方式", "回顾用户进入软件、学习界面、找到功能的经典路径。"],
-    ["03", "软件从“产品”变成“能力”", "解释 Agent 作为中间层后，软件的界面与分发会怎样改变。"],
-    ["04", "哪些 SaaS 最先受到影响", "从 CRM、报销、BI 三个场景给出具体案例。"],
-    ["05", "SaaS 不会消失，但会后退一层", "回应标题，总结未来软件从前台产品变成后台能力的趋势。"],
-  ]);
+function OutlineWorkspace({ onNext, setToast, provider, onNeedProvider, idea, title, sections, onSectionsChange }: { onNext: (sections: string[][]) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void; idea: string; title: string; sections: string[][]; onSectionsChange: (sections: string[][]) => void }) {
   const [selected, setSelected] = useState(2);
+  const [generating, setGenerating] = useState(false);
 
   const move = (index: number, direction: number) => {
     const target = index + direction;
     if (target < 0 || target >= sections.length) return;
     const next = [...sections];
     [next[index], next[target]] = [next[target], next[index]];
-    setSections(next.map((section, order) => [`0${order + 1}`, section[1], section[2]]));
+    onSectionsChange(next.map((section, order) => [`${order + 1}`.padStart(2, "0"), section[1], section[2]]));
     setSelected(target);
+  };
+
+  const askOutlineAi = async (instruction: string, replaceOutline = false) => {
+    if (!provider.apiKey) return onNeedProvider();
+    setGenerating(true);
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ operation: "outline", scope: "整个大纲", instruction, context: { idea, title, sections }, provider }),
+      });
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "大纲分析失败");
+      if (replaceOutline) {
+        if (!payload.outline || payload.outline.length < 3) throw new Error("模型返回的大纲不完整");
+        onSectionsChange(payload.outline.map((section, index) => [`${index + 1}`.padStart(2, "0"), section.heading, section.summary]));
+        setSelected(0);
+      }
+      setToast(payload.summary || "大纲分析完成");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "大纲分析失败");
+    } finally {
+      setGenerating(false);
+    }
   };
 
   return (
     <div className="stage-canvas outline-canvas-main">
       <div className="stage-heading compact">
-        <div><span className="stage-number">02 / 大纲</span><h1>先把逻辑想清楚，再开始写</h1><p>大纲已基于核心观点生成。你可以调整顺序、编辑说明，或让 AI 帮你补足逻辑。</p></div>
-        <button className="diagnose-button" onClick={() => setToast("结构诊断完成：发现 2 条建议")}> ✦ 重新诊断</button>
+        <div><span className="stage-number">02 / 大纲</span><h1>先把逻辑想清楚，再开始写</h1><p>{generating ? "AI 正在基于选题生成大纲…" : "你可以调整顺序、编辑说明，或让 AI 帮你补足逻辑。"}</p></div>
+        <button className="diagnose-button" disabled={generating} onClick={() => void askOutlineAi("重新生成完整大纲，修复重复、缺口和篇幅问题", true)}> ✦ {generating ? "生成中…" : "重新生成"}</button>
       </div>
 
       <div className="brief-strip">
@@ -172,11 +233,11 @@ function OutlineWorkspace({ onNext, setToast }: { onNext: (sections: string[][])
             <button className="drag-handle" aria-label="拖动章节">⠇</button>
             <span className="outline-index">{section[0]}</span>
             <div className="outline-copy"><h2 contentEditable suppressContentEditableWarning>{section[1]}</h2><p contentEditable suppressContentEditableWarning>{section[2]}</p></div>
-            <div className="outline-card-tools"><button onClick={(event) => { event.stopPropagation(); move(index, -1); }} aria-label="上移">↑</button><button onClick={(event) => { event.stopPropagation(); move(index, 1); }} aria-label="下移">↓</button><button onClick={(event) => { event.stopPropagation(); setToast("已生成新的章节表达"); }} aria-label="AI 重写">✦</button></div>
+            <div className="outline-card-tools"><button onClick={(event) => { event.stopPropagation(); move(index, -1); }} aria-label="上移">↑</button><button onClick={(event) => { event.stopPropagation(); move(index, 1); }} aria-label="下移">↓</button><button onClick={(event) => { event.stopPropagation(); void askOutlineAi(`重写第 ${index + 1} 节标题和说明，保留其他章节`, true); }} aria-label="AI 重写">✦</button></div>
           </div>
         ))}
       </div>
-      <button className="add-section" onClick={() => setSections([...sections, [`0${sections.length + 1}`, "新章节标题", "写下这一节需要说明的内容。"]])}> ＋ 添加一个章节</button>
+      <button className="add-section" onClick={() => onSectionsChange([...sections, [`${sections.length + 1}`.padStart(2, "0"), "新章节标题", "写下这一节需要说明的内容。"]])}> ＋ 添加一个章节</button>
       <div className="stage-footer"><span>预计正文 2,600–3,000 字 · 阅读约 9 分钟</span><button onClick={() => onNext(sections)}>确认大纲，开始写作 <b>→</b></button></div>
     </div>
   );
@@ -190,13 +251,9 @@ function DraftGenerating() {
         <span className="stage-number">03 / 写作</span>
         <h1>AI 正在根据大纲生成初稿</h1>
         <p>文炼正在读取 Brief、核心观点和 5 个章节，先完成一版可编辑的文稿。</p>
-        <div className="generation-progress"><i><b /></i><span>正在生成第 4 节…</span><strong>78%</strong></div>
+        <div className="generation-progress"><i><b /></i><span>正在请求已配置的 AI 模型…</span><strong>生成中</strong></div>
         <div className="generation-sections">
-          <div className="done"><span>✓</span><strong>开头：Agent 正在成为新入口</strong><em>已完成</em></div>
-          <div className="done"><span>✓</span><strong>SaaS 的旧交互方式</strong><em>已完成</em></div>
-          <div className="done"><span>✓</span><strong>软件从“产品”变成“能力”</strong><em>已完成</em></div>
-          <div className="working"><span>✦</span><strong>哪些 SaaS 最先受到影响</strong><em>生成中</em></div>
-          <div><span>5</span><strong>SaaS 不会消失</strong><em>等待</em></div>
+          <div className="working"><span>✦</span><strong>模型正在组织标题、导语与各章节</strong><em>等待真实响应</em></div>
         </div>
         <div className="generation-footnote">不会自动添加未经验证的数据与事实
         </div>
@@ -205,28 +262,19 @@ function DraftGenerating() {
   );
 }
 
-function ContextChat({ mode, onApply, provider }: { mode: "outline" | "writing"; onApply: () => void; provider: ProviderConfig }) {
+function ContextChat({ mode, onApply, provider, onNeedProvider }: { mode: "outline" | "writing"; onApply: (result: AiResult) => void; provider: ProviderConfig; onNeedProvider: () => void }) {
   const isOutline = mode === "outline";
   const scopes = isOutline ? ["当前章节", "整个大纲"] : ["选中文字", "当前章节", "整篇文章"];
   const [scope, setScope] = useState(scopes[isOutline ? 1 : 1]);
   const [input, setInput] = useState("");
   const [request, setRequest] = useState(isOutline ? "第三节太抽象，拆成两节，先讲入口，再讲能力。" : "这一节太抽象，用报销软件举个例子，但不要虚构数据。");
-  const [proposal, setProposal] = useState(true);
+  const [proposal, setProposal] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<AiResult>({
-    summary: isOutline ? "可以。我会把原第 3 节拆成两个递进章节，后面章节顺延，预计多 280 字。" : "可以。我会用“员工提交报销”的交互路径来说明，不新增任何外部数据。",
-    changes: isOutline ? [
-      { type: "remove", value: "03 软件从“产品”变成“能力”" },
-      { type: "add", value: "03 Agent 如何夺走软件入口" },
-      { type: "add", value: "04 软件为什么会变成可调用能力" },
-    ] : [
-      { type: "remove", value: "当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。" },
-      { type: "add", value: "过去，员工需要打开报销软件、找到表单，再逐项填写。当 Agent 成为入口，用户只需要说出意图。" },
-    ],
-  });
+  const [result, setResult] = useState<AiResult>({ summary: "", changes: [] });
 
-  const send = async () => {
-    const value = input.trim();
+  const send = async (override?: string) => {
+    if (!provider.apiKey) return onNeedProvider();
+    const value = override?.trim() || input.trim();
     if (!value) return;
     setRequest(value);
     setInput("");
@@ -244,11 +292,11 @@ function ContextChat({ mode, onApply, provider }: { mode: "outline" | "writing";
           provider: provider.apiKey ? provider : undefined,
         }),
       });
-      if (!response.ok) throw new Error("AI request failed");
-      const payload = await response.json() as AiResult;
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "AI 请求失败");
       setResult(payload);
-    } catch {
-      setResult({ summary: "AI 服务暂时不可用，请稍后重试。", changes: [] });
+    } catch (error) {
+      setResult({ summary: error instanceof Error ? error.message : "AI 服务暂时不可用，请稍后重试。", changes: [] });
     } finally {
       setLoading(false);
     }
@@ -256,7 +304,7 @@ function ContextChat({ mode, onApply, provider }: { mode: "outline" | "writing";
 
   return (
     <div className="context-chat">
-      <div className="chat-heading"><div><span className="spark">✦</span><strong>{isOutline ? "与 AI 调整大纲" : "与 AI 一起改稿"}</strong></div><span className={`context-badge ${provider.apiKey ? "live" : ""}`}>{provider.apiKey ? provider.name : "演示模式"}</span></div>
+      <div className="chat-heading"><div><span className="spark">✦</span><strong>{isOutline ? "与 AI 调整大纲" : "与 AI 一起改稿"}</strong></div><span className={`context-badge ${provider.apiKey ? "live" : ""}`}>{provider.apiKey ? provider.name : "未配置"}</span></div>
       <div className="scope-row"><span>作用范围</span><div>{scopes.map((item) => <button key={item} className={scope === item ? "active" : ""} onClick={() => setScope(item)}>{item}</button>)}</div></div>
       <div className="chat-thread">
         <div className="chat-message user"><span>{request}</span></div>
@@ -266,13 +314,13 @@ function ContextChat({ mode, onApply, provider }: { mode: "outline" | "writing";
             {!loading && result.changes.length > 0 && <div className={`chat-proposal ${isOutline ? "structure" : "copy"}`}>
               {result.changes.map((change, index) => <div key={`${change.type}-${index}`}><span>{change.type === "add" ? "＋" : "−"}</span>{change.value}</div>)}
             </div>}
-            <div className="proposal-actions"><button className="accept" onClick={() => { onApply(); setProposal(false); }}>✓ 接受修改</button><button onClick={() => setProposal(false)}>拒绝</button><button onClick={() => setRequest(request + " 再换一个版本。")}>↻ 重新生成</button></div>
+            {!loading && <div className="proposal-actions"><button className="accept" disabled={result.changes.length === 0} onClick={() => { onApply(result); setProposal(false); }}>✓ 接受修改</button><button onClick={() => setProposal(false)}>拒绝</button><button onClick={() => void send(`${request} 再换一个版本。`)}>↻ 重新生成</button></div>}
           </div>
         </div>}
       </div>
       <div className="chat-composer">
-        <textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder={isOutline ? "例如：合并第二、三节，把结论提前…" : "例如：这一节更具体一点，但保留我的判断…"} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); } }} />
-        <div><span>{scope} · Enter 发送</span><button onClick={send} aria-label="发送给 AI">↑</button></div>
+        <textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder={isOutline ? "例如：合并第二、三节，把结论提前…" : "例如：这一节更具体一点，但保留我的判断…"} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} />
+        <div><span>{scope} · Enter 发送</span><button onClick={() => void send()} aria-label="发送给 AI">↑</button></div>
       </div>
     </div>
   );
@@ -321,7 +369,7 @@ function ProviderSettings({ current, onSave, onClose }: { current: ProviderConfi
   return (
     <div className="settings-overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="provider-settings" role="dialog" aria-modal="true" aria-label="AI 服务商设置">
-        <header><div><span className="settings-kicker">WENLIAN SETTINGS</span><h2>AI 服务商</h2><p>配置后，大纲与写作助手将直接调用你的模型。</p></div><button onClick={onClose} aria-label="关闭设置">×</button></header>
+        <header><div><span className="settings-kicker">WENLIAN SETTINGS</span><h2>AI 服务商</h2><p>配置后，创意、大纲、写作与优化将直接调用你的模型。</p></div><button onClick={onClose} aria-label="关闭设置">×</button></header>
 
         <div className="provider-choices">
           {(Object.keys(providerPresets) as ProviderConfig["id"][]).map((id) => (
@@ -352,16 +400,23 @@ export default function Home() {
   const [activeStep, setActiveStep] = useState("创意");
   const [activeSection, setActiveSection] = useState(0);
   const [activeTab, setActiveTab] = useState<"suggest" | "review">("suggest");
-  const [diff, setDiff] = useState<Suggestion | null>(suggestions.natural);
+  const [diff, setDiff] = useState<Suggestion | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [saved, setSaved] = useState("正在连接文章数据…");
-  const [score, setScore] = useState(84);
   const [draftStatus, setDraftStatus] = useState<"idle" | "generating" | "ready">("idle");
   const [articleId, setArticleId] = useState<string | null>(null);
   const [revision, setRevision] = useState(1);
   const [provider, setProvider] = useState<ProviderConfig>(defaultProvider);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [generatedDraft, setGeneratedDraft] = useState<GeneratedDraft | null>(null);
+  const [briefIdea, setBriefIdea] = useState("最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。");
+  const [briefTitle, setBriefTitle] = useState("AI Agent 不会杀死 SaaS，但会先夺走它的入口");
+  const [currentOutline, setCurrentOutline] = useState<string[][]>(outline.map((section) => [...section]));
+  const [outlineGenerated, setOutlineGenerated] = useState(false);
+  const [reviewIssues, setReviewIssues] = useState<NonNullable<AiResult["issues"]>>([]);
+  const [reviewSummary, setReviewSummary] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -413,7 +468,12 @@ export default function Home() {
     if (config.apiKey) localStorage.setItem("wenlian.ai-provider.v1", JSON.stringify(config));
     else localStorage.removeItem("wenlian.ai-provider.v1");
     setSettingsOpen(false);
-    setToast(config.apiKey ? `${config.name} 已启用` : "已切换为演示模式");
+    setToast(config.apiKey ? `${config.name} 已启用` : "AI 配置已清除");
+  };
+
+  const needProvider = () => {
+    setSettingsOpen(true);
+    setToast("请先配置并测试 AI 服务商");
   };
 
   useEffect(() => {
@@ -421,15 +481,6 @@ export default function Home() {
     const timer = window.setTimeout(() => setToast(""), 2400);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  useEffect(() => {
-    if (draftStatus !== "generating") return;
-    const timer = window.setTimeout(() => {
-      setDraftStatus("ready");
-      setToast("初稿已生成，可以开始编辑了");
-    }, 2200);
-    return () => window.clearTimeout(timer);
-  }, [draftStatus]);
 
   const persistArticle = async (update: Record<string, string>) => {
     if (!articleId) return;
@@ -468,16 +519,143 @@ export default function Home() {
     setToast(response.ok ? `已创建版本 V${revision}` : "版本创建失败");
   };
 
-  const runAction = (key: keyof typeof suggestions) => {
-    setDiff(suggestions[key]);
+  const requestRewrite = async (action: string, instruction: string) => {
+    if (!provider.apiKey) return needProvider();
     setSaved("正在生成建议…");
-    window.setTimeout(() => setSaved("刚刚已保存"), 650);
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: "rewrite",
+          scope: "当前选中内容",
+          instruction,
+          context: { content: articleRef.current?.innerText?.slice(0, 18_000) ?? "" },
+          provider,
+        }),
+      });
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "改写失败");
+      const removed = payload.changes.find((change) => change.type === "remove")?.value;
+      const added = payload.changes.find((change) => change.type === "add")?.value;
+      if (!removed || !added) throw new Error("模型未返回可用的 Diff");
+      setDiff({ action, before: removed, after: added, reason: payload.summary });
+      setSaved("刚刚已保存");
+    } catch (error) {
+      setSaved("刚刚已保存");
+      setToast(error instanceof Error ? error.message : "改写失败");
+    }
+  };
+
+  const runAction = (key: keyof typeof suggestions) => {
+    const instruction = ({ concise: "在不丢失信息的前提下更简洁", impact: "增强判断的冲击力，但不夸大", natural: "减少模板化连接词，让表达更自然" } as Record<string, string>)[key];
+    return requestRewrite(suggestions[key].action, instruction);
+  };
+
+  const reviewArticle = async () => {
+    if (!provider.apiKey) return needProvider();
+    setReviewing(true);
+    setReviewIssues([]);
+    setReviewSummary("");
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: "review",
+          scope: "整篇文章",
+          instruction: "检查结构、论据、可读性和模板化表达，只报告有原文证据的问题",
+          context: { content: articleRef.current?.innerText?.slice(0, 18_000) ?? generatedDraft },
+          provider,
+        }),
+      });
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "文章体检失败");
+      setReviewIssues(payload.issues ?? []);
+      setReviewSummary(payload.summary);
+      setToast("文章体检已由真实模型完成");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "文章体检失败");
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const generateOutlineFor = async (idea: string, title: string) => {
+    if (!provider.apiKey) return false;
+    setToast("AI 正在生成大纲…");
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: "outline",
+          scope: "整个大纲",
+          instruction: "基于选题和用户想法生成 5 节完整大纲",
+          context: { idea, title },
+          provider,
+        }),
+      });
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "大纲生成失败");
+      if (!payload.outline || payload.outline.length < 3) throw new Error("模型返回的大纲不完整");
+      const next = payload.outline.map((section, index) => [`${index + 1}`.padStart(2, "0"), section.heading, section.summary]);
+      setCurrentOutline(next);
+      setOutlineGenerated(true);
+      await persistArticle({ idea, title, outline_json: JSON.stringify(next) });
+      setToast(payload.summary || "真实模型大纲已生成");
+      return true;
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "大纲生成失败");
+      return false;
+    }
+  };
+
+  const generateDraft = async () => {
+    if (!provider.apiKey) return needProvider();
+    setDraftStatus("generating");
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: "draft",
+          scope: "整篇文章",
+          instruction: "基于当前 Brief 和大纲生成一版可编辑的完整初稿",
+          context: { title: briefTitle, idea: briefIdea, audience: "产品经理 / 创业者", outline: currentOutline },
+          provider,
+        }),
+      });
+      const payload = await response.json() as AiResult & { error?: string };
+      if (!response.ok) throw new Error(payload.error || "初稿生成失败");
+      if (!payload.draft || payload.draft.sections.length === 0) throw new Error("模型未返回完整初稿");
+      setGeneratedDraft(payload.draft);
+      setDraftStatus("ready");
+      await persistArticle({ title: payload.draft.title, content: JSON.stringify(payload.draft) });
+      setToast("真实模型初稿已生成");
+    } catch (error) {
+      setDraftStatus("idle");
+      setActiveStep("大纲");
+      setToast(error instanceof Error ? error.message : "初稿生成失败");
+    }
   };
 
   const acceptDiff = () => {
+    if (!diff || !generatedDraft) return setToast("无法定位待替换的原文，建议保留 Diff 手动确认");
+    let applied = false;
+    const nextDraft = {
+      ...generatedDraft,
+      sections: generatedDraft.sections.map((section) => {
+        if (applied || !section.body.includes(diff.before)) return section;
+        applied = true;
+        return { ...section, body: section.body.replace(diff.before, diff.after) };
+      }),
+    };
+    if (!applied) return setToast("无法定位待替换的原文，建议保留 Diff 手动确认");
+    setGeneratedDraft(nextDraft);
+    void persistArticle({ content: JSON.stringify(nextDraft) });
     setDiff(null);
-    setScore((value) => Math.min(91, value + 2));
-    setToast("已接受修改，可随时撤销");
+    setToast("修改已应用并保存");
   };
 
   const jumpToSection = (index: number) => {
@@ -488,13 +666,36 @@ export default function Home() {
     });
   };
 
+  const applyOutlineChanges = (result: AiResult) => {
+    let next = [...currentOutline];
+    for (const change of result.changes) {
+      if (change.type === "remove") next = next.filter((section) => !change.value.includes(section[1]) && !section[1].includes(change.value));
+      if (change.type === "add") next.push(["", change.value.replace(/^\d+[.\s、-]*/, ""), "AI 对话新增章节，可继续编辑说明。"]);
+    }
+    if (result.outline && result.outline.length > 0) {
+      next = result.outline.map((section) => ["", section.heading, section.summary]);
+    }
+    next = next.map((section, index) => [`${index + 1}`.padStart(2, "0"), section[1], section[2]]);
+    if (next.length === 0 || JSON.stringify(next) === JSON.stringify(currentOutline)) return setToast("模型返回的变更无法自动应用");
+    setCurrentOutline(next);
+    void persistArticle({ outline_json: JSON.stringify(next) });
+    setToast("大纲变更已应用并保存");
+  };
+
   const changeStep = (step: string) => {
+    if (step === "大纲" && !provider.apiKey) return needProvider();
+    if (step === "写作" && draftStatus === "idle" && !provider.apiKey) return needProvider();
     setActiveStep(step);
-    if (step === "优化") setActiveTab("review");
+    if (step === "优化") {
+      if (!provider.apiKey) return needProvider();
+      setActiveTab("review");
+      void reviewArticle();
+    }
     if (step === "写作") {
       setActiveTab("suggest");
-      if (draftStatus === "idle") setDraftStatus("generating");
+      if (draftStatus === "idle") void generateDraft();
     }
+    if (step === "大纲" && !outlineGenerated) void generateOutlineFor(briefIdea, briefTitle);
     const status = ({ "创意": "idea", "大纲": "outline", "写作": "draft", "优化": "editing" } as Record<string, string>)[step];
     void persistArticle({ status });
   };
@@ -569,7 +770,7 @@ export default function Home() {
                 <div><span>预计长度</span><strong>2,000–3,000 字</strong></div>
               </div>
             ) : <div className="outline-list">
-              {outline.map(([number, label], index) => (
+              {currentOutline.map(([number, label], index) => (
                 <button
                   key={number}
                   onClick={() => jumpToSection(index)}
@@ -583,19 +784,19 @@ export default function Home() {
           </div>
 
           <div className="article-stats">
-            {activeStep === "创意" ? <><div><span>候选方向</span><strong>3 个</strong></div><div><span>已选择</span><strong>1 个</strong></div></> : activeStep === "大纲" ? <><div><span>章节</span><strong>5 节</strong></div><div><span>结构建议</span><strong>2 条</strong></div></> : <><div><span>字数</span><strong>2,486</strong></div><div><span>预计阅读</span><strong>8 分钟</strong></div></>}
+            {activeStep === "创意" ? <><div><span>候选方向</span><strong>3 个</strong></div><div><span>AI 状态</span><strong>{provider.apiKey ? "已配置" : "未配置"}</strong></div></> : activeStep === "大纲" ? <><div><span>章节</span><strong>{currentOutline.length} 节</strong></div><div><span>AI 诊断</span><strong>{provider.apiKey ? "可用" : "未配置"}</strong></div></> : <><div><span>章节</span><strong>{generatedDraft?.sections.length ?? 0} 节</strong></div><div><span>AI 状态</span><strong>{provider.apiKey ? "已连接" : "未配置"}</strong></div></>}
           </div>
         </aside>
 
         <section className="editor-stage">
           {activeStep === "创意" ? (
-            <IdeaWorkspace onNext={async (idea, title) => { await persistArticle({ idea, title }); changeStep("大纲"); }} setToast={setToast} />
+            <IdeaWorkspace onNext={async (idea, title) => { if (!provider.apiKey) return needProvider(); setBriefIdea(idea); setBriefTitle(title); const generated = await generateOutlineFor(idea, title); if (generated) { setActiveStep("大纲"); void persistArticle({ status: "outline" }); } }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
           ) : activeStep === "大纲" ? (
-            <OutlineWorkspace onNext={async (sections) => { await persistArticle({ outline_json: JSON.stringify(sections) }); changeStep("写作"); }} setToast={setToast} />
+            <OutlineWorkspace idea={briefIdea} title={briefTitle} sections={currentOutline} onSectionsChange={setCurrentOutline} onNext={async (sections) => { setCurrentOutline(sections); await persistArticle({ outline_json: JSON.stringify(sections) }); changeStep("写作"); }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
           ) : activeStep === "写作" && draftStatus === "generating" ? (
             <DraftGenerating />
           ) : <>
-          {activeStep === "写作" && <div className="draft-ready-strip"><span><b>✓</b> AI 已根据大纲生成初稿</span><div><em>5 个章节 · 2,486 字</em><button onClick={() => setDraftStatus("generating")}>↻ 重新生成</button></div></div>}
+          {activeStep === "写作" && <div className="draft-ready-strip"><span><b>✓</b> {provider.name} 已根据大纲生成初稿</span><div><em>{generatedDraft?.sections.length ?? 0} 个章节</em><button onClick={() => void generateDraft()}>↻ 重新生成</button></div></div>}
           <div className="editor-toolbar" aria-label="编辑工具栏">
             <select aria-label="段落样式" defaultValue="正文">
               <option>正文</option>
@@ -618,13 +819,27 @@ export default function Home() {
             <article className="article-paper" ref={articleRef} onInput={queueContentSave}>
               <div className="article-kicker">行业观察 · AI 产品</div>
               <h1 contentEditable suppressContentEditableWarning>
-                AI Agent 不会杀死 SaaS，<br />但会先夺走它的入口
+                {generatedDraft?.title ?? <>AI Agent 不会杀死 SaaS，<br />但会先夺走它的入口</>}
               </h1>
               <p className="article-deck" contentEditable suppressContentEditableWarning>
-                当用户不再直接打开软件，而是让 Agent 代替自己完成工作，SaaS 真正需要重新思考的，或许不是功能，而是自己在价值链中的位置。
+                {generatedDraft?.deck ?? "当用户不再直接打开软件，而是让 Agent 代替自己完成工作，SaaS 真正需要重新思考的，或许不是功能，而是自己在价值链中的位置。"}
               </p>
               <div className="byline"><span className="author-dot">炼</span> 文炼研究室 <i /> 2026.08.09</div>
 
+              {generatedDraft ? generatedDraft.sections.map((section, index) => (
+                <section id={`section-${index}`} key={`${section.heading}-${index}`} onClick={() => setActiveSection(index)}>
+                  <h2 contentEditable suppressContentEditableWarning>{section.heading}</h2>
+                  {section.body.split(/\n+/).filter(Boolean).map((paragraph, paragraphIndex) => <p key={paragraphIndex} contentEditable suppressContentEditableWarning>{paragraph}</p>)}
+                  {index === 0 && diff && (
+                    <div className="diff-card">
+                      <div className="diff-topline"><div><span className="spark">✦</span> AI 修改建议 <b>{diff.action}</b></div><span className="diff-status">未应用</span></div>
+                      <div className="diff-content"><p className="removed"><span>−</span>{diff.before}</p><p className="added"><span>＋</span>{diff.after}</p></div>
+                      <div className="diff-reason">{diff.reason}</div>
+                      <div className="diff-actions"><button className="accept" onClick={acceptDiff}>✓ 接受修改</button><button onClick={() => setDiff(null)}>拒绝</button><button onClick={() => void runAction("impact")}>↻ 换一个</button></div>
+                    </div>
+                  )}
+                </section>
+              )) : <>
               <section id="section-0" onClick={() => setActiveSection(0)}>
                 <h2>Agent 正在成为新的软件入口</h2>
                 <p contentEditable suppressContentEditableWarning>
@@ -671,6 +886,7 @@ export default function Home() {
                   当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。它更像一组可靠、可调用的服务，在正确的时候给出正确结果。
                 </p>
               </section>
+              </>}
 
               <div className="page-end">— 继续写作 —</div>
             </article>
@@ -690,40 +906,25 @@ export default function Home() {
           {activeStep === "创意" ? <>
             <div className="right-tabs stage-side-title"><button className="active">创意助手</button></div>
             <div className="assistant-content idea-side">
-              <div className="side-hero-icon">✦</div><h3>好选题，先有清晰的冲突</h3><p>当前最值得展开的是“Agent 与 SaaS 争夺用户入口”，它兼具话题性和可论证空间。</p>
-              <div className="idea-score-list"><div><span>讨论空间</span><strong>94</strong></div><div><span>与读者相关</span><strong>91</strong></div><div><span>可展开程度</span><strong>90</strong></div></div>
-              <div className="assistant-section"><div className="section-title">还可以怎么变</div><div className="quick-grid"><button onClick={() => setToast("已生成反方观点")}><span>⇄</span> 反方观点</button><button onClick={() => setToast("已换成创业者视角")}><span>◎</span> 换个受众</button><button onClick={() => setToast("已转为案例型选题")}><span>▦</span> 加入案例</button><button onClick={() => setToast("标题更有冲突感了")}><span>↗</span> 增强冲突</button></div></div>
+              <div className="side-hero-icon">✦</div><h3>{provider.apiKey ? `${provider.name} 已就绪` : "先配置 AI 服务商"}</h3><p>{provider.apiKey ? "候选方向只会在模型真实返回后更新。" : "当前展示的是示例选题；AI 操作会先打开设置，不会返回假成功。"}</p>
+              <div className="assistant-section"><div className="section-title">还可以怎么变</div><div className="quick-grid"><button onClick={() => provider.apiKey ? setToast("请在左侧想法中加入“提供反方观点”后重新生成") : needProvider()}><span>⇄</span> 反方观点</button><button onClick={() => provider.apiKey ? setToast("请修改目标读者后重新生成") : needProvider()}><span>◎</span> 换个受众</button><button onClick={() => provider.apiKey ? setToast("请在想法中指定案例后重新生成") : needProvider()}><span>▦</span> 加入案例</button><button onClick={() => provider.apiKey ? setToast("请在想法中加入冲突要求后重新生成") : needProvider()}><span>↗</span> 增强冲突</button></div></div>
             </div>
           </> : activeStep === "大纲" ? <>
-            <div className="right-tabs stage-side-title"><button className="active">结构诊断 <span>2</span></button></div>
+            <div className="right-tabs stage-side-title"><button className="active">结构助手</button></div>
             <div className="assistant-content outline-side">
-              <div className="structure-score"><span>88</span><div><strong>结构清晰</strong><p>观点递进完整，但第 3、4 节还能更具体。</p></div></div>
-              <div className="insight-card amber"><div className="insight-icon">例</div><div><strong>第四节需要具体案例</strong><p>建议从 CRM、报销和 BI 中选择两个场景。</p><button onClick={() => setToast("已在第四节加入案例提示")}> 接受建议 →</button></div></div>
-              <div className="insight-card"><div className="insight-icon blue">短</div><div><strong>第三节标题稍抽象</strong><p>可以把“能力”进一步落到可调用的 API 上。</p><button onClick={() => setToast("已生成 3 个章节标题")}> 重写标题 →</button></div></div>
-              <div className="outline-balance"><div className="section-title">篇幅分配</div>{[26,18,22,21,13].map((value, index) => <div key={index}><span>0{index + 1}</span><i><b style={{width: `${value * 3}%`}} /></i><em>{value}%</em></div>)}</div>
-              <ContextChat mode="outline" provider={provider} onApply={() => setToast("大纲已更新，可随时撤销")} />
+              <div className="structure-score"><span>✦</span><div><strong>对话调整大纲</strong><p>说明要合并、拆分或重写的章节，AI 会返回可审核的变更。</p></div></div>
+              <ContextChat mode="outline" provider={provider} onNeedProvider={needProvider} onApply={applyOutlineChanges} />
             </div>
           </> : <>
           <div className="right-tabs">
             <button className={activeTab === "suggest" ? "active" : ""} onClick={() => setActiveTab("suggest")}>AI 编辑</button>
-            <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>文章体检 <span>3</span></button>
+            <button className={activeTab === "review" ? "active" : ""} onClick={() => { setActiveTab("review"); void reviewArticle(); }}>文章体检 {reviewIssues.length > 0 && <span>{reviewIssues.length}</span>}</button>
           </div>
 
           {activeTab === "suggest" && activeStep !== "优化" ? (
             <div className="assistant-content">
               <div className="score-card">
-                <div className="score-head">
-                  <div>
-                    <span className="panel-eyebrow">文章完成度</span>
-                    <strong>{score}<small>/100</small></strong>
-                  </div>
-                  <div className="score-ring" style={{ "--score": `${score * 3.6}deg` } as React.CSSProperties}><span>{score}</span></div>
-                </div>
-                <div className="score-bars">
-                  <div><span>结构</span><i><b style={{ width: "86%" }} /></i><em>86</em></div>
-                  <div><span>可读性</span><i><b style={{ width: "91%" }} /></i><em>91</em></div>
-                  <div><span>自然度</span><i><b style={{ width: "75%" }} /></i><em>75</em></div>
-                </div>
+                <div className="score-head"><div><span className="panel-eyebrow">AI 编辑状态</span><strong>{provider.name}</strong></div><div className="score-ring"><span>✦</span></div></div>
               </div>
 
               <div className="assistant-section">
@@ -731,16 +932,16 @@ export default function Home() {
                 <div className="insight-card amber">
                   <div className="insight-icon">例</div>
                   <div>
-                    <strong>增加一个具体场景</strong>
-                    <p>连续出现三个抽象判断，建议用“报销软件”或“CRM”补充说明。</p>
-                    <button onClick={() => setToast("已插入案例占位符")}>生成案例占位 <span>→</span></button>
+                    <strong>让 AI 补充具体场景</strong>
+                    <p>会基于当前正文生成可审核的 Diff，不会自动虚构数据。</p>
+                    <button onClick={() => void requestRewrite("补充案例", "在当前章节加入一个明确标注为待核实的案例占位，不虚构数据")}>生成案例占位 <span>→</span></button>
                   </div>
                 </div>
                 <div className="insight-card">
                   <div className="insight-icon blue">短</div>
                   <div>
-                    <strong>这一段可以更紧凑</strong>
-                    <p>预计可减少 46 字，同时保留完整观点。</p>
+                    <strong>让 AI 压缩当前内容</strong>
+                    <p>只在模型返回原文与新文后展示修改建议。</p>
                     <button onClick={() => runAction("concise")}>查看修改 <span>→</span></button>
                   </div>
                 </div>
@@ -750,29 +951,28 @@ export default function Home() {
                 <div className="section-title">快捷操作</div>
                 <div className="quick-grid">
                   <button onClick={() => runAction("concise")}><span>↘</span> 压缩本段</button>
-                  <button onClick={() => setToast("已生成续写草稿")}><span>＋</span> 继续写</button>
+                  <button onClick={() => void requestRewrite("续写当前章节", "顺着当前章节续写一段，保持原观点和语气，不虚构事实")}><span>＋</span> 继续写</button>
                   <button onClick={() => runAction("natural")}><span>≈</span> 自然化</button>
-                  <button onClick={() => setActiveTab("review")}><span>⌕</span> 调整逻辑</button>
+                  <button onClick={() => { setActiveTab("review"); void reviewArticle(); }}><span>⌕</span> 调整逻辑</button>
                 </div>
               </div>
 
-              <ContextChat mode="writing" provider={provider} onApply={() => { runAction("natural"); setToast("修改建议已放到正文 Diff 中"); }} />
+              <ContextChat mode="writing" provider={provider} onNeedProvider={needProvider} onApply={(result) => {
+                const before = result.changes.find((change) => change.type === "remove")?.value;
+                const after = result.changes.find((change) => change.type === "add")?.value;
+                if (before && after) setDiff({ action: "对话修改", before, after, reason: result.summary });
+              }} />
             </div>
           ) : (
             <div className="review-content">
               <div className="review-summary">
-                <span className="review-score">84</span>
-                <div><strong>整体已经接近可发布</strong><p>还有 3 个问题值得处理</p></div>
+                <span className="review-score">{reviewing ? "…" : reviewIssues.length}</span>
+                <div><strong>{reviewing ? "AI 正在体检全文" : reviewSummary || "尚未运行真实体检"}</strong><p>{reviewing ? "只会显示有原文证据的问题" : `${reviewIssues.length} 个模型建议`}</p></div>
               </div>
-              <button className="review-issue high" onClick={() => jumpToSection(0)}>
-                <span>重要</span><strong>开头进入主题较慢</strong><p>核心判断在第 3 段才出现，建议提前。</p><i>定位到原文 →</i>
-              </button>
-              <button className="review-issue" onClick={() => jumpToSection(2)}>
-                <span>建议</span><strong>抽象观点连续出现</strong><p>第三节缺少具体产品案例。</p><i>定位到原文 →</i>
-              </button>
-              <button className="review-issue" onClick={() => runAction("natural")}>
-                <span>表达</span><strong>连接词略显模板化</strong><p>“值得注意的是”重复出现 3 次。</p><i>自然化表达 →</i>
-              </button>
+              {!reviewing && reviewIssues.length === 0 && <button className="review-issue" onClick={() => void reviewArticle()}><span>AI</span><strong>开始文章体检</strong><p>请求已配置的模型，不使用演示结果。</p><i>开始 →</i></button>}
+              {reviewIssues.map((issue, index) => <button key={`${issue.title}-${index}`} className={`review-issue ${issue.severity === "important" || issue.severity === "high" ? "high" : ""}`} onClick={() => jumpToSection(Math.max(0, Math.min(index, (generatedDraft?.sections.length ?? 1) - 1)))}>
+                <span>{issue.severity === "important" || issue.severity === "high" ? "重要" : "建议"}</span><strong>{issue.title}</strong><p>{issue.evidence}</p><i>{issue.suggestion} →</i>
+              </button>)}
             </div>
           )}
           </>}

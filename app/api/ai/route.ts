@@ -18,51 +18,16 @@ type AiRequest = {
 };
 
 type AiChange = { type: "add" | "remove"; value: string };
+type AiIdea = { title: string; angle: string; type: string; hook: string; score: number; tag: string };
+type AiDraft = { title: string; deck: string; sections: Array<{ heading: string; body: string }> };
+type AiIssue = { severity: string; title: string; evidence: string; suggestion: string };
+type AiOutlineSection = { heading: string; summary: string };
 
 const knownProviders: Record<string, { baseUrl: string; name: string }> = {
   openai: { baseUrl: "https://api.openai.com/v1", name: "OpenAI" },
   deepseek: { baseUrl: "https://api.deepseek.com", name: "DeepSeek" },
   moonshot: { baseUrl: "https://api.moonshot.cn/v1", name: "Moonshot" },
 };
-
-function buildDevelopmentResponse(payload: AiRequest) {
-  const instruction = payload.instruction?.trim() || "请优化当前内容";
-  if (payload.operation === "outline") {
-    return {
-      provider: "development-adapter",
-      operation: "outline",
-      scope: payload.scope ?? "整个大纲",
-      summary: "已把抽象章节拆成“入口变化”和“能力调用”两层，逻辑更递进。",
-      changes: [
-        { type: "remove", value: "03 软件从“产品”变成“能力”" },
-        { type: "add", value: "03 Agent 如何夺走软件入口" },
-        { type: "add", value: "04 软件为什么会变成可调用能力" },
-      ] satisfies AiChange[],
-      instruction,
-    };
-  }
-  if (payload.operation === "rewrite") {
-    return {
-      provider: "development-adapter",
-      operation: "rewrite",
-      scope: payload.scope ?? "当前章节",
-      summary: "已用报销场景补足细节，不新增未验证数据。",
-      changes: [
-        { type: "remove", value: "当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。" },
-        { type: "add", value: "过去，员工需要打开报销软件、找到表单，再逐项填写。当 Agent 成为入口，用户只需要说出意图。" },
-      ] satisfies AiChange[],
-      instruction,
-    };
-  }
-  return {
-    provider: "development-adapter",
-    operation: payload.operation ?? "review",
-    scope: payload.scope ?? "整篇文章",
-    summary: "开发适配器已接收请求，请在右上角的 AI 设置中配置真实服务商。",
-    changes: [] as AiChange[],
-    instruction,
-  };
-}
 
 function providerEndpoint(provider: ProviderConfig) {
   const preset = provider.id ? knownProviders[provider.id] : undefined;
@@ -80,29 +45,86 @@ function providerEndpoint(provider: ProviderConfig) {
 
 function promptFor(payload: AiRequest) {
   const context = JSON.stringify(payload.context ?? {}, null, 2).slice(0, 18_000);
+  const operation = payload.operation ?? "rewrite";
+  const requirements: Record<AiOperation, string> = {
+    test: '只输出 {"summary":"连接成功","changes":[]}',
+    ideate: "基于用户想法生成 3 个显著不同的公众号选题。标题不夸大，评分只表示内容可展开度。",
+    outline: "生成或调整大纲逻辑。outline 必须是修改后的完整大纲；调整时另用 remove/add 列出结构变更。",
+    draft: "基于 Brief 和大纲生成可编辑的中文初稿。不虚构数据，每节使用完整段落。",
+    rewrite: "按用户要求改写指定范围。使用 remove/add 列出原文与建议文本。",
+    review: "体检全文，只输出有明确证据且可操作的问题，不使用伪精确评分。",
+  };
+  const formats: Record<AiOperation, string> = {
+    test: '{"summary":"连接成功","changes":[]}',
+    ideate: '{"summary":"生成说明","ideas":[{"title":"标题","angle":"内容角度","type":"文章类型","hook":"核心钩子","score":88,"tag":"方向标签"}]}',
+    outline: '{"summary":"大纲说明","outline":[{"heading":"章节标题","summary":"本节要点"}],"changes":[{"type":"remove","value":"原章节"},{"type":"add","value":"新章节"}]}',
+    draft: '{"summary":"初稿说明","draft":{"title":"文章标题","deck":"导语","sections":[{"heading":"章节标题","body":"章节正文"}]}}',
+    rewrite: '{"summary":"修改说明","changes":[{"type":"remove","value":"原文"},{"type":"add","value":"建议文本"}]}',
+    review: '{"summary":"体检总结","issues":[{"severity":"important","title":"问题","evidence":"原文证据","suggestion":"可执行建议"}]}',
+  };
   return [
     "你是文炼 WenLian 的中文内容编辑。",
     "保留用户核心观点，不虚构数据、来源或案例。",
-    `操作：${payload.operation ?? "rewrite"}`,
+    `操作：${operation}`,
     `作用范围：${payload.scope ?? "当前章节"}`,
     `用户要求：${payload.instruction?.trim() || "请优化当前内容"}`,
     `文章上下文：${context}`,
+    `任务要求：${requirements[operation]}`,
     "只输出 JSON，不要 Markdown 代码块。格式必须为：",
-    '{"summary":"修改说明","changes":[{"type":"remove","value":"原文"},{"type":"add","value":"建议文本"}]}',
+    formats[operation],
   ].join("\n");
 }
 
-function parseModelResult(content: string): { summary: string; changes: AiChange[] } {
+function parseModelResult(content: string) {
   const start = content.indexOf("{");
   const end = content.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("模型未返回可用的 JSON");
-  const value = JSON.parse(content.slice(start, end + 1)) as { summary?: unknown; changes?: unknown };
+  const value = JSON.parse(content.slice(start, end + 1)) as Record<string, unknown>;
   const summary = typeof value.summary === "string" ? value.summary.slice(0, 1_500) : "模型已返回修改建议。";
   const changes = Array.isArray(value.changes) ? value.changes
     .filter((item): item is AiChange => Boolean(item) && typeof item === "object" && ((item as AiChange).type === "add" || (item as AiChange).type === "remove") && typeof (item as AiChange).value === "string")
     .slice(0, 20)
     .map((item) => ({ type: item.type, value: item.value.slice(0, 8_000) })) : [];
-  return { summary, changes };
+  const ideas = Array.isArray(value.ideas) ? value.ideas
+    .filter((item) => Boolean(item) && typeof item === "object")
+    .slice(0, 6)
+    .map((item) => {
+      const idea = item as Partial<AiIdea>;
+      return {
+        title: String(idea.title ?? "").slice(0, 160),
+        angle: String(idea.angle ?? "").slice(0, 600),
+        type: String(idea.type ?? "观点文章").slice(0, 40),
+        hook: String(idea.hook ?? "核心观点").slice(0, 40),
+        score: Math.max(0, Math.min(100, Number(idea.score) || 80)),
+        tag: String(idea.tag ?? "新方向").slice(0, 30),
+      };
+    }).filter((idea) => idea.title && idea.angle) : [];
+  const rawDraft = value.draft && typeof value.draft === "object" ? value.draft as Partial<AiDraft> : null;
+  const draft = rawDraft ? {
+    title: String(rawDraft.title ?? "未命名文章").slice(0, 180),
+    deck: String(rawDraft.deck ?? "").slice(0, 1_000),
+    sections: Array.isArray(rawDraft.sections) ? rawDraft.sections.slice(0, 12).map((section) => ({
+      heading: String(section?.heading ?? "新章节").slice(0, 160),
+      body: String(section?.body ?? "").slice(0, 10_000),
+    })).filter((section) => section.body) : [],
+  } : undefined;
+  const issues = Array.isArray(value.issues) ? value.issues.slice(0, 12).map((item) => {
+    const issue = item as Partial<AiIssue>;
+    return {
+      severity: String(issue.severity ?? "suggestion").slice(0, 30),
+      title: String(issue.title ?? "内容建议").slice(0, 160),
+      evidence: String(issue.evidence ?? "").slice(0, 1_500),
+      suggestion: String(issue.suggestion ?? "").slice(0, 1_500),
+    };
+  }) : [];
+  const outline = Array.isArray(value.outline) ? value.outline.slice(0, 12).map((item) => {
+    const section = item as Partial<AiOutlineSection>;
+    return {
+      heading: String(section.heading ?? "").slice(0, 160),
+      summary: String(section.summary ?? "").slice(0, 1_000),
+    };
+  }).filter((section) => section.heading && section.summary) : [];
+  return { summary, changes, ideas, draft, issues, outline };
 }
 
 async function callProvider(payload: AiRequest, provider: ProviderConfig) {
@@ -149,7 +171,13 @@ async function callProvider(payload: AiRequest, provider: ProviderConfig) {
 export async function POST(request: Request) {
   try {
     const payload = await request.json() as AiRequest;
-    if (!payload.provider?.apiKey) return Response.json(buildDevelopmentResponse(payload));
+    const operations: AiOperation[] = ["test", "ideate", "outline", "draft", "rewrite", "review"];
+    if (!payload.operation || !operations.includes(payload.operation)) {
+      return Response.json({ error: "不支持的 AI 操作" }, { status: 400 });
+    }
+    if (!payload.provider?.apiKey) {
+      return Response.json({ code: "AI_PROVIDER_REQUIRED", error: "请先在网页右上角配置 AI 服务商" }, { status: 412 });
+    }
     return Response.json(await callProvider(payload, payload.provider));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected error";

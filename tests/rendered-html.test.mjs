@@ -14,6 +14,21 @@ async function render() {
   );
 }
 
+async function callAiWithoutProvider() {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  workerUrl.searchParams.set("ai-test", `${process.pid}-${Date.now()}`);
+  const { default: worker } = await import(workerUrl.href);
+  return worker.fetch(
+    new Request("http://localhost/api/ai", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ operation: "ideate", instruction: "test" }),
+    }),
+    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+}
+
 test("server-renders the WenLian workbench", async () => {
   const response = await render();
   assert.equal(response.status, 200);
@@ -41,9 +56,19 @@ test("ships durable article and AI API routes", async () => {
   assert.match(hosting, /"d1"\s*:\s*"DB"/);
   assert.match(schema, /articleVersions/);
   assert.match(schema, /idx_articles_owner_updated/);
-  assert.match(aiRoute, /development-adapter/);
+  assert.match(aiRoute, /AI_PROVIDER_REQUIRED/);
+  assert.match(aiRoute, /ideate/);
+  assert.match(aiRoute, /draft/);
+  assert.match(aiRoute, /review/);
   assert.match(aiRoute, /chat\/completions/);
   assert.match(aiRoute, /API 地址必须使用 HTTPS/);
   assert.match(articleRoute, /createArticle/);
   await access(new URL("../drizzle/0000_moaning_shen.sql", import.meta.url));
+});
+
+test("blocks AI work until a provider is configured", async () => {
+  const response = await callAiWithoutProvider();
+  assert.equal(response.status, 412);
+  const payload = await response.json();
+  assert.equal(payload.code, "AI_PROVIDER_REQUIRED");
 });
