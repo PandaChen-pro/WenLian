@@ -11,6 +11,7 @@ export const articles = sqliteTable(
     audience: text("audience").notNull().default(""),
     goal: text("goal").notNull().default(""),
     tone: text("tone").notNull().default(""),
+    lengthTarget: text("length_target").notNull().default("2,000–3,000 字"),
     status: text("status").notNull().default("idea"),
     outlineJson: text("outline_json").notNull().default("[]"),
     content: text("content").notNull().default(""),

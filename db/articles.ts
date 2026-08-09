@@ -8,6 +8,7 @@ export type ArticleRecord = {
   audience: string;
   goal: string;
   tone: string;
+  length_target: string;
   status: string;
   outline_json: string;
   content: string;
@@ -17,7 +18,7 @@ export type ArticleRecord = {
 };
 
 export type ArticleUpdate = Partial<Pick<ArticleRecord,
-  "title" | "idea" | "audience" | "goal" | "tone" | "status" | "outline_json" | "content"
+  "title" | "idea" | "audience" | "goal" | "tone" | "length_target" | "status" | "outline_json" | "content"
 >>;
 
 let schemaReady: Promise<void> | null = null;
@@ -40,6 +41,7 @@ export async function ensureArticleSchema() {
         audience TEXT NOT NULL DEFAULT '',
         goal TEXT NOT NULL DEFAULT '',
         tone TEXT NOT NULL DEFAULT '',
+        length_target TEXT NOT NULL DEFAULT '2,000–3,000 字',
         status TEXT NOT NULL DEFAULT 'idea',
         outline_json TEXT NOT NULL DEFAULT '[]',
         content TEXT NOT NULL DEFAULT '',
@@ -63,6 +65,10 @@ export async function ensureArticleSchema() {
       db.prepare("CREATE INDEX IF NOT EXISTS idx_article_versions_article_created ON article_versions(article_id, created_at)"),
       db.prepare("PRAGMA optimize"),
     ]);
+    const columns = await db.prepare("PRAGMA table_info(articles)").all<{ name: string }>();
+    if (!columns.results.some((column) => column.name === "length_target")) {
+      await db.prepare("ALTER TABLE articles ADD COLUMN length_target TEXT NOT NULL DEFAULT '2,000–3,000 字'").run();
+    }
   })().catch((error) => {
     schemaReady = null;
     throw error;
@@ -88,8 +94,8 @@ export async function createArticle(input: Partial<ArticleRecord>) {
   await ensureArticleSchema();
   const id = crypto.randomUUID();
   await getD1().prepare(`INSERT INTO articles (
-    id, owner_id, title, idea, audience, goal, tone, status, outline_json, content
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    id, owner_id, title, idea, audience, goal, tone, length_target, status, outline_json, content
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(
       id,
       input.owner_id ?? "local-preview",
@@ -98,6 +104,7 @@ export async function createArticle(input: Partial<ArticleRecord>) {
       input.audience ?? "",
       input.goal ?? "",
       input.tone ?? "",
+      input.length_target ?? "2,000–3,000 字",
       input.status ?? "idea",
       input.outline_json ?? "[]",
       input.content ?? "",
@@ -112,6 +119,7 @@ const updateColumns: Record<keyof ArticleUpdate, string> = {
   audience: "audience",
   goal: "goal",
   tone: "tone",
+  length_target: "length_target",
   status: "status",
   outline_json: "outline_json",
   content: "content",

@@ -21,7 +21,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const payload = await request.json() as Record<string, unknown>;
-    const allowed = ["title", "idea", "audience", "goal", "tone", "status", "outline_json", "content"] as const;
+    const allowed = ["title", "idea", "audience", "goal", "tone", "length_target", "status", "outline_json", "content"] as const;
     const update: ArticleUpdate = {};
     for (const key of allowed) {
       if (typeof payload[key] === "string") update[key] = payload[key] as string;

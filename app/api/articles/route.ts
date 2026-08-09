@@ -21,6 +21,7 @@ export async function POST(request: Request) {
       audience: typeof payload.audience === "string" ? payload.audience : "产品经理 / 创业者",
       goal: typeof payload.goal === "string" ? payload.goal : "建立认知 · 引发讨论",
       tone: typeof payload.tone === "string" ? payload.tone : "理性 · 有观点",
+      length_target: typeof payload.length_target === "string" ? payload.length_target : "2,000–3,000 字",
       status: "idea",
       outline_json: typeof payload.outline_json === "string" ? payload.outline_json : "[]",
       content: typeof payload.content === "string" ? payload.content : "",

@@ -13,6 +13,10 @@ type PersistedArticle = {
   id: string;
   title: string;
   idea?: string;
+  audience?: string;
+  goal?: string;
+  tone?: string;
+  length_target?: string;
   status: string;
   outline_json?: string;
   content?: string;
@@ -113,7 +117,7 @@ const ideaCards: IdeaCandidate[] = [
   },
 ];
 
-function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider, initialIdea }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void; initialIdea: string }) {
+function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider, initialIdea, audience, goal }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void; initialIdea: string; audience: string; goal: string }) {
   const [selected, setSelected] = useState(0);
   const [prompt, setPrompt] = useState(initialIdea);
   const [cards, setCards] = useState([...ideaCards]);
@@ -131,7 +135,7 @@ function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider, initialIdea
           operation: "ideate",
           scope: "选题方向",
           instruction: "生成 3 个差异明显、适合公众号的选题方向",
-          context: { idea: prompt, audience: "产品经理 / 创业者", goal: "建立认知 · 引发讨论" },
+          context: { idea: prompt, audience, goal },
           provider,
         }),
       });
@@ -181,7 +185,7 @@ function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider, initialIdea
   );
 }
 
-function OutlineWorkspace({ onNext, setToast, provider, onNeedProvider, idea, title, sections, onSectionsChange }: { onNext: (sections: string[][]) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void; idea: string; title: string; sections: string[][]; onSectionsChange: (sections: string[][]) => void }) {
+function OutlineWorkspace({ onNext, setToast, provider, onNeedProvider, idea, title, sections, onSectionsChange, audience, goal, tone, lengthTarget }: { onNext: (sections: string[][]) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void; idea: string; title: string; sections: string[][]; onSectionsChange: (sections: string[][]) => void; audience: string; goal: string; tone: string; lengthTarget: string }) {
   const [selected, setSelected] = useState(2);
   const [generating, setGenerating] = useState(false);
 
@@ -201,7 +205,7 @@ function OutlineWorkspace({ onNext, setToast, provider, onNeedProvider, idea, ti
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ operation: "outline", scope: "整个大纲", instruction, context: { idea, title, sections }, provider }),
+        body: JSON.stringify({ operation: "outline", scope: "整个大纲", instruction, context: { idea, title, sections, audience, goal, tone, lengthTarget }, provider }),
       });
       const payload = await response.json() as AiResult & { error?: string };
       if (!response.ok) throw new Error(payload.error || "大纲分析失败");
@@ -241,7 +245,7 @@ function OutlineWorkspace({ onNext, setToast, provider, onNeedProvider, idea, ti
         ))}
       </div>
       <button className="add-section" onClick={() => onSectionsChange([...sections, [`${sections.length + 1}`.padStart(2, "0"), "新章节标题", "写下这一节需要说明的内容。"]])}> ＋ 添加一个章节</button>
-      <div className="stage-footer"><span>预计正文 2,600–3,000 字 · 阅读约 9 分钟</span><button onClick={() => onNext(sections)}>确认大纲，开始写作 <b>→</b></button></div>
+      <div className="stage-footer"><span>目标长度 {lengthTarget}</span><button onClick={() => onNext(sections)}>确认大纲，开始写作 <b>→</b></button></div>
     </div>
   );
 }
@@ -265,7 +269,7 @@ function DraftGenerating() {
   );
 }
 
-function ContextChat({ mode, onApply, provider, onNeedProvider }: { mode: "outline" | "writing"; onApply: (result: AiResult) => void; provider: ProviderConfig; onNeedProvider: () => void }) {
+function ContextChat({ mode, onApply, provider, onNeedProvider, articleContext }: { mode: "outline" | "writing"; onApply: (result: AiResult) => void; provider: ProviderConfig; onNeedProvider: () => void; articleContext: Record<string, string> }) {
   const isOutline = mode === "outline";
   const scopes = isOutline ? ["当前章节", "整个大纲"] : ["选中文字", "当前章节", "整篇文章"];
   const [scope, setScope] = useState(scopes[isOutline ? 1 : 1]);
@@ -291,7 +295,7 @@ function ContextChat({ mode, onApply, provider, onNeedProvider }: { mode: "outli
           operation: isOutline ? "outline" : "rewrite",
           scope,
           instruction: value,
-          context: { title: "AI Agent 不会杀死 SaaS", audience: "产品经理 / 创业者" },
+          context: articleContext,
           provider: provider.apiKey ? provider : undefined,
         }),
       });
@@ -420,6 +424,10 @@ export default function Home() {
   const [generatedDraft, setGeneratedDraft] = useState<GeneratedDraft | null>(null);
   const [briefIdea, setBriefIdea] = useState("最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。");
   const [briefTitle, setBriefTitle] = useState("AI Agent 不会杀死 SaaS，但会先夺走它的入口");
+  const [audience, setAudience] = useState("产品经理 / 创业者");
+  const [contentGoal, setContentGoal] = useState("建立认知 · 引发讨论");
+  const [tone, setTone] = useState("理性 · 有观点");
+  const [lengthTarget, setLengthTarget] = useState("2,000–3,000 字");
   const [currentOutline, setCurrentOutline] = useState<string[][]>(outline.map((section) => [...section]));
   const [outlineGenerated, setOutlineGenerated] = useState(false);
   const [reviewIssues, setReviewIssues] = useState<NonNullable<AiResult["issues"]>>([]);
@@ -454,6 +462,12 @@ export default function Home() {
         if (!cancelled) {
           setArticleId(article.id);
           setRevision(article.revision);
+          setBriefTitle(article.title);
+          setBriefIdea(article.idea || "");
+          setAudience(article.audience || "产品经理 / 创业者");
+          setContentGoal(article.goal || "建立认知 · 引发讨论");
+          setTone(article.tone || "理性 · 有观点");
+          setLengthTarget(article.length_target || "2,000–3,000 字");
           setSaved("已保存到工作区");
         }
       } catch {
@@ -518,6 +532,12 @@ export default function Home() {
     saveTimerRef.current = window.setTimeout(() => {
       void persistArticle({ content: articleRef.current?.innerText ?? "" });
     }, 700);
+  };
+
+  const saveCreativeSetting = (field: "audience" | "goal" | "tone" | "length_target", value: string) => {
+    const normalized = value.trim();
+    if (!normalized) return setToast("创作设定不能为空");
+    void persistArticle({ [field]: normalized });
   };
 
   const saveVersion = async () => {
@@ -610,7 +630,7 @@ export default function Home() {
           operation: "outline",
           scope: "整个大纲",
           instruction: "基于选题和用户想法生成 5 节完整大纲",
-          context: { idea, title },
+          context: { idea, title, audience, goal: contentGoal, tone, lengthTarget },
           provider,
         }),
       });
@@ -640,7 +660,7 @@ export default function Home() {
           operation: "draft",
           scope: "整篇文章",
           instruction: "基于当前 Brief 和大纲生成一版可编辑的完整初稿",
-          context: { title: briefTitle, idea: briefIdea, audience: "产品经理 / 创业者", outline: currentOutline },
+          context: { title: briefTitle, idea: briefIdea, audience, goal: contentGoal, tone, lengthTarget, outline: currentOutline },
           provider,
         }),
       });
@@ -724,6 +744,10 @@ export default function Home() {
       setRevision(article.revision);
       setBriefTitle(article.title);
       setBriefIdea(article.idea || "");
+      setAudience(article.audience || "产品经理 / 创业者");
+      setContentGoal(article.goal || "建立认知 · 引发讨论");
+      setTone(article.tone || "理性 · 有观点");
+      setLengthTarget(article.length_target || "2,000–3,000 字");
       setCurrentOutline(storedOutline);
       setOutlineGenerated(article.status !== "idea");
       setGeneratedDraft(storedDraft);
@@ -759,6 +783,10 @@ export default function Home() {
       setRevision(article.revision);
       setBriefTitle(article.title);
       setBriefIdea("");
+      setAudience("产品经理 / 创业者");
+      setContentGoal("建立认知 · 引发讨论");
+      setTone("理性 · 有观点");
+      setLengthTarget("2,000–3,000 字");
       setCurrentOutline(outline.map((section) => [...section]));
       setOutlineGenerated(false);
       setGeneratedDraft(null);
@@ -886,10 +914,10 @@ export default function Home() {
             </div>
             {activeStep === "创意" ? (
               <div className="context-list">
-                <div><span>目标读者</span><strong>产品经理 / 创业者</strong></div>
-                <div><span>内容目标</span><strong>建立认知 · 引发讨论</strong></div>
-                <div><span>文章语气</span><strong>理性 · 有观点</strong></div>
-                <div><span>预计长度</span><strong>2,000–3,000 字</strong></div>
+                <label><span>目标读者</span><input aria-label="目标读者" value={audience} onChange={(event) => setAudience(event.target.value)} onBlur={() => saveCreativeSetting("audience", audience)} /></label>
+                <label><span>内容目标</span><input aria-label="内容目标" value={contentGoal} onChange={(event) => setContentGoal(event.target.value)} onBlur={() => saveCreativeSetting("goal", contentGoal)} /></label>
+                <label><span>文章语气</span><input aria-label="文章语气" value={tone} onChange={(event) => setTone(event.target.value)} onBlur={() => saveCreativeSetting("tone", tone)} /></label>
+                <label><span>预计长度</span><input aria-label="预计长度" value={lengthTarget} onChange={(event) => setLengthTarget(event.target.value)} onBlur={() => saveCreativeSetting("length_target", lengthTarget)} /></label>
               </div>
             ) : <div className="outline-list">
               {currentOutline.map(([number, label], index) => (
@@ -912,9 +940,9 @@ export default function Home() {
 
         <section className="editor-stage">
           {activeStep === "创意" ? (
-            <IdeaWorkspace initialIdea={briefIdea} onNext={async (idea, title) => { if (!provider.apiKey) return needProvider(); setBriefIdea(idea); setBriefTitle(title); const generated = await generateOutlineFor(idea, title); if (generated) { setActiveStep("大纲"); void persistArticle({ status: "outline" }); } }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
+            <IdeaWorkspace initialIdea={briefIdea} audience={audience} goal={contentGoal} onNext={async (idea, title) => { if (!provider.apiKey) return needProvider(); setBriefIdea(idea); setBriefTitle(title); const generated = await generateOutlineFor(idea, title); if (generated) { setActiveStep("大纲"); void persistArticle({ status: "outline" }); } }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
           ) : activeStep === "大纲" ? (
-            <OutlineWorkspace idea={briefIdea} title={briefTitle} sections={currentOutline} onSectionsChange={setCurrentOutline} onNext={async (sections) => { setCurrentOutline(sections); await persistArticle({ outline_json: JSON.stringify(sections) }); changeStep("写作"); }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
+            <OutlineWorkspace idea={briefIdea} title={briefTitle} audience={audience} goal={contentGoal} tone={tone} lengthTarget={lengthTarget} sections={currentOutline} onSectionsChange={setCurrentOutline} onNext={async (sections) => { setCurrentOutline(sections); await persistArticle({ outline_json: JSON.stringify(sections) }); changeStep("写作"); }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
           ) : activeStep === "写作" && draftStatus === "generating" ? (
             <DraftGenerating />
           ) : <>
@@ -1035,7 +1063,7 @@ export default function Home() {
             <div className="right-tabs stage-side-title"><button className="active">结构助手</button></div>
             <div className="assistant-content outline-side">
               <div className="structure-score"><span>✦</span><div><strong>对话调整大纲</strong><p>说明要合并、拆分或重写的章节，AI 会返回可审核的变更。</p></div></div>
-              <ContextChat mode="outline" provider={provider} onNeedProvider={needProvider} onApply={applyOutlineChanges} />
+              <ContextChat mode="outline" provider={provider} onNeedProvider={needProvider} articleContext={{ title: briefTitle, audience, goal: contentGoal, tone, lengthTarget }} onApply={applyOutlineChanges} />
             </div>
           </> : <>
           <div className="right-tabs">
@@ -1080,7 +1108,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <ContextChat mode="writing" provider={provider} onNeedProvider={needProvider} onApply={(result) => {
+              <ContextChat mode="writing" provider={provider} onNeedProvider={needProvider} articleContext={{ title: briefTitle, audience, goal: contentGoal, tone, lengthTarget }} onApply={(result) => {
                 const before = result.changes.find((change) => change.type === "remove")?.value;
                 const after = result.changes.find((change) => change.type === "add")?.value;
                 if (before && after) setDiff({ action: "对话修改", before, after, reason: result.summary });

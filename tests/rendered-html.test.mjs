@@ -42,6 +42,10 @@ test("server-renders the WenLian workbench", async () => {
   assert.match(html, /写作/);
   assert.match(html, /优化/);
   assert.match(html, /AI 设置/);
+  assert.match(html, /aria-label="目标读者"/);
+  assert.match(html, /aria-label="内容目标"/);
+  assert.match(html, /aria-label="文章语气"/);
+  assert.match(html, /aria-label="预计长度"/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });
 
@@ -55,6 +59,7 @@ test("ships durable article and AI API routes", async () => {
 
   assert.match(hosting, /"d1"\s*:\s*"DB"/);
   assert.match(schema, /articleVersions/);
+  assert.match(schema, /lengthTarget/);
   assert.match(schema, /idx_articles_owner_updated/);
   assert.match(aiRoute, /AI_PROVIDER_REQUIRED/);
   assert.match(aiRoute, /ideate/);
@@ -64,6 +69,7 @@ test("ships durable article and AI API routes", async () => {
   assert.match(aiRoute, /API 地址必须使用 HTTPS/);
   assert.match(articleRoute, /createArticle/);
   await access(new URL("../drizzle/0000_moaning_shen.sql", import.meta.url));
+  await access(new URL("../drizzle/0001_majestic_gertrude_yorkes.sql", import.meta.url));
 });
 
 test("blocks AI work until a provider is configured", async () => {

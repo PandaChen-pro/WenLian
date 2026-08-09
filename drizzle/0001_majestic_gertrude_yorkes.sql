@@ -1,0 +1,1 @@
+ALTER TABLE `articles` ADD `length_target` text DEFAULT '2,000–3,000 字' NOT NULL;
