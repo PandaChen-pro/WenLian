@@ -9,6 +9,19 @@ type Suggestion = {
   reason: string;
 };
 
+type PersistedArticle = {
+  id: string;
+  title: string;
+  status: string;
+  revision: number;
+  updated_at: string;
+};
+
+type AiResult = {
+  summary: string;
+  changes: Array<{ type: "add" | "remove"; value: string }>;
+};
+
 const suggestions: Record<string, Suggestion> = {
   natural: {
     action: "自然化表达",
@@ -68,7 +81,7 @@ const ideaCards = [
   },
 ];
 
-function IdeaWorkspace({ onNext, setToast }: { onNext: () => void; setToast: (message: string) => void }) {
+function IdeaWorkspace({ onNext, setToast }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void }) {
   const [selected, setSelected] = useState(0);
   const [prompt, setPrompt] = useState("最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。");
 
@@ -100,12 +113,12 @@ function IdeaWorkspace({ onNext, setToast }: { onNext: () => void; setToast: (me
           </button>
         ))}
       </div>
-      <div className="stage-footer"><span>你可以继续调整选中的标题</span><button onClick={onNext}>用这个方向生成大纲 <b>→</b></button></div>
+      <div className="stage-footer"><span>你可以继续调整选中的标题</span><button onClick={() => onNext(prompt, ideaCards[selected].title)}>用这个方向生成大纲 <b>→</b></button></div>
     </div>
   );
 }
 
-function OutlineWorkspace({ onNext, setToast }: { onNext: () => void; setToast: (message: string) => void }) {
+function OutlineWorkspace({ onNext, setToast }: { onNext: (sections: string[][]) => void; setToast: (message: string) => void }) {
   const [sections, setSections] = useState([
     ["01", "Agent 正在成为新的软件入口", "用交互路径的变化引出核心问题，给出文章的主要判断。"],
     ["02", "SaaS 的旧交互方式", "回顾用户进入软件、学习界面、找到功能的经典路径。"],
@@ -147,7 +160,7 @@ function OutlineWorkspace({ onNext, setToast }: { onNext: () => void; setToast: 
         ))}
       </div>
       <button className="add-section" onClick={() => setSections([...sections, [`0${sections.length + 1}`, "新章节标题", "写下这一节需要说明的内容。"]])}> ＋ 添加一个章节</button>
-      <div className="stage-footer"><span>预计正文 2,600–3,000 字 · 阅读约 9 分钟</span><button onClick={onNext}>确认大纲，开始写作 <b>→</b></button></div>
+      <div className="stage-footer"><span>预计正文 2,600–3,000 字 · 阅读约 9 分钟</span><button onClick={() => onNext(sections)}>确认大纲，开始写作 <b>→</b></button></div>
     </div>
   );
 }
@@ -182,13 +195,44 @@ function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: 
   const [input, setInput] = useState("");
   const [request, setRequest] = useState(isOutline ? "第三节太抽象，拆成两节，先讲入口，再讲能力。" : "这一节太抽象，用报销软件举个例子，但不要虚构数据。");
   const [proposal, setProposal] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<AiResult>({
+    summary: isOutline ? "可以。我会把原第 3 节拆成两个递进章节，后面章节顺延，预计多 280 字。" : "可以。我会用“员工提交报销”的交互路径来说明，不新增任何外部数据。",
+    changes: isOutline ? [
+      { type: "remove", value: "03 软件从“产品”变成“能力”" },
+      { type: "add", value: "03 Agent 如何夺走软件入口" },
+      { type: "add", value: "04 软件为什么会变成可调用能力" },
+    ] : [
+      { type: "remove", value: "当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。" },
+      { type: "add", value: "过去，员工需要打开报销软件、找到表单，再逐项填写。当 Agent 成为入口，用户只需要说出意图。" },
+    ],
+  });
 
-  const send = () => {
+  const send = async () => {
     const value = input.trim();
     if (!value) return;
     setRequest(value);
     setInput("");
     setProposal(true);
+    setLoading(true);
+    try {
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          operation: isOutline ? "outline" : "rewrite",
+          scope,
+          instruction: value,
+        }),
+      });
+      if (!response.ok) throw new Error("AI request failed");
+      const payload = await response.json() as AiResult;
+      setResult(payload);
+    } catch {
+      setResult({ summary: "AI 服务暂时不可用，请稍后重试。", changes: [] });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -199,12 +243,10 @@ function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: 
         <div className="chat-message user"><span>{request}</span></div>
         {proposal && <div className="chat-message ai">
           <div className="ai-avatar">文</div>
-          <div><p>{isOutline ? "可以。我会把原第 3 节拆成两个递进章节，后面章节顺延，预计多 280 字。" : "可以。我会用“员工提交报销”的交互路径来说明，不新增任何外部数据。"}</p>
-            <div className={`chat-proposal ${isOutline ? "structure" : "copy"}`}>
-              <div><span>−</span>{isOutline ? "03 软件从“产品”变成“能力”" : "当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。"}</div>
-              <div><span>＋</span>{isOutline ? "03 Agent 如何夺走软件入口" : "过去，员工需要打开报销软件、找到表单，再逐项填写。当 Agent 成为入口，用户只需要说出意图。"}</div>
-              {isOutline && <div><span>＋</span>04 软件为什么会变成可调用能力</div>}
-            </div>
+          <div><p>{loading ? "正在基于当前文章思考…" : result.summary}</p>
+            {!loading && result.changes.length > 0 && <div className={`chat-proposal ${isOutline ? "structure" : "copy"}`}>
+              {result.changes.map((change, index) => <div key={`${change.type}-${index}`}><span>{change.type === "add" ? "＋" : "−"}</span>{change.value}</div>)}
+            </div>}
             <div className="proposal-actions"><button className="accept" onClick={() => { onApply(); setProposal(false); }}>✓ 接受修改</button><button onClick={() => setProposal(false)}>拒绝</button><button onClick={() => setRequest(request + " 再换一个版本。")}>↻ 重新生成</button></div>
           </div>
         </div>}
@@ -224,10 +266,47 @@ export default function Home() {
   const [diff, setDiff] = useState<Suggestion | null>(suggestions.natural);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [saved, setSaved] = useState("刚刚已保存");
+  const [saved, setSaved] = useState("正在连接文章数据…");
   const [score, setScore] = useState(84);
   const [draftStatus, setDraftStatus] = useState<"idle" | "generating" | "ready">("idle");
+  const [articleId, setArticleId] = useState<string | null>(null);
+  const [revision, setRevision] = useState(1);
   const articleRef = useRef<HTMLElement>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadArticle() {
+      try {
+        const listResponse = await fetch("/api/articles");
+        if (!listResponse.ok) throw new Error("Unable to load articles");
+        const listPayload = await listResponse.json() as { articles: PersistedArticle[] };
+        let article = listPayload.articles[0];
+        if (!article) {
+          const createResponse = await fetch("/api/articles", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              title: "AI Agent 不会杀死 SaaS",
+              idea: "最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。",
+              outline_json: JSON.stringify(outline),
+            }),
+          });
+          if (!createResponse.ok) throw new Error("Unable to create article");
+          article = (await createResponse.json() as { article: PersistedArticle }).article;
+        }
+        if (!cancelled) {
+          setArticleId(article.id);
+          setRevision(article.revision);
+          setSaved("已保存到工作区");
+        }
+      } catch {
+        if (!cancelled) setSaved("本地预览 · 数据层未连接");
+      }
+    }
+    void loadArticle();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -243,6 +322,43 @@ export default function Home() {
     }, 2200);
     return () => window.clearTimeout(timer);
   }, [draftStatus]);
+
+  const persistArticle = async (update: Record<string, string>) => {
+    if (!articleId) return;
+    setSaved("正在保存…");
+    try {
+      const response = await fetch(`/api/articles/${articleId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(update),
+      });
+      if (!response.ok) throw new Error("Save failed");
+      const payload = await response.json() as { article: PersistedArticle };
+      setRevision(payload.article.revision);
+      setSaved("刚刚已保存");
+    } catch {
+      setSaved("保存失败 · 点击重试");
+    }
+  };
+
+  const queueContentSave = () => {
+    setSaved("正在保存…");
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      void persistArticle({ content: articleRef.current?.innerText ?? "" });
+    }, 700);
+  };
+
+  const saveVersion = async () => {
+    if (!articleId) return setToast("文章还在初始化");
+    await persistArticle({ content: articleRef.current?.innerText ?? "" });
+    const response = await fetch(`/api/articles/${articleId}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ label: `V${revision}` }),
+    });
+    setToast(response.ok ? `已创建版本 V${revision}` : "版本创建失败");
+  };
 
   const runAction = (key: keyof typeof suggestions) => {
     setDiff(suggestions[key]);
@@ -271,6 +387,8 @@ export default function Home() {
       setActiveTab("suggest");
       if (draftStatus === "idle") setDraftStatus("generating");
     }
+    const status = ({ "创意": "idea", "大纲": "outline", "写作": "draft", "优化": "editing" } as Record<string, string>)[step];
+    void persistArticle({ status });
   };
 
   return (
@@ -295,7 +413,7 @@ export default function Home() {
         </div>
 
         <div className="top-actions">
-          <button className="ghost-button" onClick={() => setToast("已创建版本 V12")}>保存版本</button>
+          <button className="ghost-button" onClick={() => void saveVersion()}>保存版本</button>
           <button className="preview-button" onClick={() => setPreviewOpen(true)}>
             <span className="phone-icon">▯</span> 微信预览
           </button>
@@ -362,9 +480,9 @@ export default function Home() {
 
         <section className="editor-stage">
           {activeStep === "创意" ? (
-            <IdeaWorkspace onNext={() => changeStep("大纲")} setToast={setToast} />
+            <IdeaWorkspace onNext={async (idea, title) => { await persistArticle({ idea, title }); changeStep("大纲"); }} setToast={setToast} />
           ) : activeStep === "大纲" ? (
-            <OutlineWorkspace onNext={() => changeStep("写作")} setToast={setToast} />
+            <OutlineWorkspace onNext={async (sections) => { await persistArticle({ outline_json: JSON.stringify(sections) }); changeStep("写作"); }} setToast={setToast} />
           ) : activeStep === "写作" && draftStatus === "generating" ? (
             <DraftGenerating />
           ) : <>
@@ -388,7 +506,7 @@ export default function Home() {
           </div>
 
           <div className="paper-wrap">
-            <article className="article-paper" ref={articleRef}>
+            <article className="article-paper" ref={articleRef} onInput={queueContentSave}>
               <div className="article-kicker">行业观察 · AI 产品</div>
               <h1 contentEditable suppressContentEditableWarning>
                 AI Agent 不会杀死 SaaS，<br />但会先夺走它的入口
