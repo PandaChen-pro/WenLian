@@ -72,3 +72,9 @@ test("blocks AI work until a provider is configured", async () => {
   const payload = await response.json();
   assert.equal(payload.code, "AI_PROVIDER_REQUIRED");
 });
+
+test("keeps the desktop writing canvas independently scrollable", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.editor-stage\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
+  assert.match(css, /\.paper-wrap\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+});

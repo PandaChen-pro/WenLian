@@ -16,8 +16,9 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { height: 100%; scroll-behavior: smooth; }
 body {
+  height: 100%;
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
@@ -31,7 +32,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
   outline-offset: 2px;
 }
 
-.app-shell { min-height: 100vh; background: var(--canvas); }
+.app-shell { height: 100vh; min-height: 0; overflow: hidden; background: var(--canvas); }
 .topbar {
   height: 70px;
   padding: 0 18px;
@@ -74,6 +75,8 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 
 .workspace {
   height: calc(100vh - 70px);
+  min-height: 0;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 246px minmax(560px, 1fr) 340px;
 }
@@ -104,7 +107,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 .article-stats span { color: #9a9c94; font-size: 9px; }
 .article-stats strong { font-size: 11px; font-weight: 650; }
 
-.editor-stage { min-width: 0; display: flex; flex-direction: column; background: #efeee9; }
+.editor-stage { min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: flex; flex-direction: column; background: #efeee9; }
 .stage-canvas { flex: 1; min-height: 0; overflow-y: auto; padding: 42px clamp(28px, 4vw, 62px) 80px; background: #f3f2ed; }
 .stage-heading { max-width: 940px; margin: 0 auto 25px; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
 .stage-heading.compact { align-items: center; }
@@ -251,7 +254,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 .editor-toolbar button:hover { background: #eaeae4; }
 .toolbar-separator { height: 17px; width: 1px; background: #deddd7; margin: 0 6px; }
 .toolbar-spacer { flex: 1; }
-.paper-wrap { flex: 1; overflow-y: auto; padding: 30px 32px 80px; position: relative; }
+.paper-wrap { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 30px 32px 80px; position: relative; }
 .article-paper { width: min(720px, 100%); min-height: 980px; margin: 0 auto; background: var(--paper); padding: 70px 76px 100px; box-shadow: 0 2px 18px rgba(34, 35, 30, .06); border: 1px solid #e9e7df; }
 .article-kicker { color: var(--olive); font-size: 10px; font-weight: 750; letter-spacing: 1.6px; margin-bottom: 18px; }
 .article-paper h1 { font-family: var(--font-noto-serif), "Songti SC", serif; font-size: clamp(30px, 3vw, 42px); line-height: 1.33; letter-spacing: -.7px; margin: 0; font-weight: 900; }
@@ -412,16 +415,17 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 
 @media (max-width: 900px) {
   body { overflow: auto; }
+  .app-shell { height: auto; min-height: 100vh; overflow: visible; }
   .topbar { position: sticky; top: 0; grid-template-columns: 1fr auto; }
   .brand-block { display: none; }
   .document-meta { min-width: 0; }
   .document-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
   .preview-button { display: none; }
   .provider-choices { grid-template-columns: 1fr 1fr; }
-  .workspace { height: auto; min-height: calc(100vh - 70px); grid-template-columns: 1fr; }
+  .workspace { height: auto; min-height: calc(100vh - 70px); overflow: visible; grid-template-columns: 1fr; }
   .left-panel { display: none; }
   .right-panel { border: 0; border-top: 1px solid var(--line); }
-  .editor-stage { min-height: 100vh; }
+  .editor-stage { height: auto; min-height: 100vh; overflow: visible; }
   .paper-wrap { padding: 18px 12px 60px; overflow: visible; }
   .article-paper { min-height: auto; padding: 45px 30px 75px; }
   .selection-menu { max-width: calc(100vw - 20px); overflow-x: auto; }
