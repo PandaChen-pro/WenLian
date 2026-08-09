@@ -39,8 +39,121 @@ const outline = [
   ["05", "SaaS 不会消失"],
 ];
 
+const stageOrder = ["创意", "大纲", "写作", "优化"];
+
+const ideaCards = [
+  {
+    score: 92,
+    tag: "核心推荐",
+    title: "AI Agent 不会杀死 SaaS，但会先夺走它的入口",
+    angle: "从用户与软件交互方式的变化，分析 Agent 如何重写 SaaS 的产品价值。",
+    type: "行业观察",
+    hook: "入口争夺",
+  },
+  {
+    score: 87,
+    tag: "反常识",
+    title: "SaaS 的下一个对手，可能不是另一家 SaaS",
+    angle: "讨论竞争从功能之争，转向“谁更接近用户意图”的入口之争。",
+    type: "观点文章",
+    hook: "竞争格局",
+  },
+  {
+    score: 84,
+    tag: "深度拆解",
+    title: "当 Agent 开始替你操作软件，我们还需要 SaaS 吗？",
+    angle: "从 CRM、报销和数据分析三个场景，具体观察 Agent 之后的使用体验。",
+    type: "场景分析",
+    hook: "具体案例",
+  },
+];
+
+function IdeaWorkspace({ onNext, setToast }: { onNext: () => void; setToast: (message: string) => void }) {
+  const [selected, setSelected] = useState(0);
+  const [prompt, setPrompt] = useState("最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。");
+
+  return (
+    <div className="stage-canvas idea-canvas">
+      <div className="stage-heading">
+        <div><span className="stage-number">01 / 创意</span><h1>从一个模糊的想法开始</h1><p>告诉文炼你最近在关注什么，我们一起把它变成值得展开的文章角度。</p></div>
+        <span className="stage-note">已为你生成 3 个方向</span>
+      </div>
+
+      <div className="idea-prompt-card">
+        <div className="prompt-label"><span>你的想法</span><em>支持一句话、笔记或片段</em></div>
+        <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} aria-label="输入创作想法" />
+        <div className="prompt-footer">
+          <div><button>科技 / AI</button><button>产品经理</button><button>建立认知</button></div>
+          <button className="regenerate-button" onClick={() => setToast("已重新生成 3 个选题方向")}>✦ 重新生成</button>
+        </div>
+      </div>
+
+      <div className="ideas-header"><div><strong>为你挑了 3 个角度</strong><span>点击卡片查看它为什么值得写</span></div><button onClick={() => setToast("已换一组方向")}> ↻ 换一组</button></div>
+      <div className="idea-grid">
+        {ideaCards.map((idea, index) => (
+          <button key={idea.title} className={`idea-card ${selected === index ? "selected" : ""}`} onClick={() => setSelected(index)}>
+            <div className="idea-card-top"><span>{idea.tag}</span><strong>{idea.score}<small>/100</small></strong></div>
+            <h2>{idea.title}</h2>
+            <p>{idea.angle}</p>
+            <div className="idea-card-tags"><span>{idea.type}</span><span>{idea.hook}</span></div>
+            <div className="idea-card-action">{selected === index ? "已选中这个方向" : "查看这个方向"}<b>→</b></div>
+          </button>
+        ))}
+      </div>
+      <div className="stage-footer"><span>你可以继续调整选中的标题</span><button onClick={onNext}>用这个方向生成大纲 <b>→</b></button></div>
+    </div>
+  );
+}
+
+function OutlineWorkspace({ onNext, setToast }: { onNext: () => void; setToast: (message: string) => void }) {
+  const [sections, setSections] = useState([
+    ["01", "Agent 正在成为新的软件入口", "用交互路径的变化引出核心问题，给出文章的主要判断。"],
+    ["02", "SaaS 的旧交互方式", "回顾用户进入软件、学习界面、找到功能的经典路径。"],
+    ["03", "软件从“产品”变成“能力”", "解释 Agent 作为中间层后，软件的界面与分发会怎样改变。"],
+    ["04", "哪些 SaaS 最先受到影响", "从 CRM、报销、BI 三个场景给出具体案例。"],
+    ["05", "SaaS 不会消失，但会后退一层", "回应标题，总结未来软件从前台产品变成后台能力的趋势。"],
+  ]);
+  const [selected, setSelected] = useState(2);
+
+  const move = (index: number, direction: number) => {
+    const target = index + direction;
+    if (target < 0 || target >= sections.length) return;
+    const next = [...sections];
+    [next[index], next[target]] = [next[target], next[index]];
+    setSections(next.map((section, order) => [`0${order + 1}`, section[1], section[2]]));
+    setSelected(target);
+  };
+
+  return (
+    <div className="stage-canvas outline-canvas-main">
+      <div className="stage-heading compact">
+        <div><span className="stage-number">02 / 大纲</span><h1>先把逻辑想清楚，再开始写</h1><p>大纲已基于核心观点生成。你可以调整顺序、编辑说明，或让 AI 帮你补足逻辑。</p></div>
+        <button className="diagnose-button" onClick={() => setToast("结构诊断完成：发现 2 条建议")}> ✦ 重新诊断</button>
+      </div>
+
+      <div className="brief-strip">
+        <div><span>核心观点</span><strong>Agent 不会消灭 SaaS，但会改变它与用户之间的入口关系。</strong></div>
+        <button onClick={() => setToast("已打开创作 Brief")}>Brief · 查看任务书 →</button>
+      </div>
+
+      <div className="outline-editor-list">
+        {sections.map((section, index) => (
+          <div key={`${section[0]}-${section[1]}`} className={`outline-editor-card ${selected === index ? "selected" : ""}`} onClick={() => setSelected(index)}>
+            <button className="drag-handle" aria-label="拖动章节">⠇</button>
+            <span className="outline-index">{section[0]}</span>
+            <div className="outline-copy"><h2 contentEditable suppressContentEditableWarning>{section[1]}</h2><p contentEditable suppressContentEditableWarning>{section[2]}</p></div>
+            <div className="outline-card-tools"><button onClick={(event) => { event.stopPropagation(); move(index, -1); }} aria-label="上移">↑</button><button onClick={(event) => { event.stopPropagation(); move(index, 1); }} aria-label="下移">↓</button><button onClick={(event) => { event.stopPropagation(); setToast("已生成新的章节表达"); }} aria-label="AI 重写">✦</button></div>
+          </div>
+        ))}
+      </div>
+      <button className="add-section" onClick={() => setSections([...sections, [`0${sections.length + 1}`, "新章节标题", "写下这一节需要说明的内容。"]])}> ＋ 添加一个章节</button>
+      <div className="stage-footer"><span>预计正文 2,600–3,000 字 · 阅读约 9 分钟</span><button onClick={onNext}>确认大纲，开始写作 <b>→</b></button></div>
+    </div>
+  );
+}
+
 export default function Home() {
-  const [activeStep, setActiveStep] = useState("写作");
+  const [activeStep, setActiveStep] = useState("创意");
   const [activeSection, setActiveSection] = useState(0);
   const [activeTab, setActiveTab] = useState<"suggest" | "review">("suggest");
   const [diff, setDiff] = useState<Suggestion | null>(suggestions.natural);
@@ -74,6 +187,12 @@ export default function Home() {
       behavior: "smooth",
       block: "center",
     });
+  };
+
+  const changeStep = (step: string) => {
+    setActiveStep(step);
+    if (step === "优化") setActiveTab("review");
+    if (step === "写作") setActiveTab("suggest");
   };
 
   return (
@@ -112,14 +231,14 @@ export default function Home() {
           <div className="flow-block">
             <div className="panel-eyebrow">创作进度</div>
             <div className="step-list">
-              {["创意", "大纲", "写作", "优化", "排版"].map((step, index) => {
+              {stageOrder.map((step, index) => {
                 const current = step === activeStep;
-                const complete = index < 2;
+                const complete = index < stageOrder.indexOf(activeStep);
                 return (
                   <button
                     key={step}
                     className={`step ${current ? "active" : ""}`}
-                    onClick={() => setActiveStep(step)}
+                    onClick={() => changeStep(step)}
                   >
                     <span className={`step-dot ${complete ? "complete" : ""}`}>
                       {complete ? "✓" : index + 1}
@@ -132,12 +251,19 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="outline-block">
+          <div className={`outline-block ${activeStep === "创意" ? "context-block" : ""}`}>
             <div className="outline-header">
-              <span className="panel-eyebrow">文章结构</span>
-              <button aria-label="添加章节">＋</button>
+              <span className="panel-eyebrow">{activeStep === "创意" ? "创作设定" : "文章结构"}</span>
+              {activeStep !== "创意" && <button aria-label="添加章节">＋</button>}
             </div>
-            <div className="outline-list">
+            {activeStep === "创意" ? (
+              <div className="context-list">
+                <div><span>目标读者</span><strong>产品经理 / 创业者</strong></div>
+                <div><span>内容目标</span><strong>建立认知 · 引发讨论</strong></div>
+                <div><span>文章语气</span><strong>理性 · 有观点</strong></div>
+                <div><span>预计长度</span><strong>2,000–3,000 字</strong></div>
+              </div>
+            ) : <div className="outline-list">
               {outline.map(([number, label], index) => (
                 <button
                   key={number}
@@ -148,16 +274,20 @@ export default function Home() {
                   <strong>{label}</strong>
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
 
           <div className="article-stats">
-            <div><span>字数</span><strong>2,486</strong></div>
-            <div><span>预计阅读</span><strong>8 分钟</strong></div>
+            {activeStep === "创意" ? <><div><span>候选方向</span><strong>3 个</strong></div><div><span>已选择</span><strong>1 个</strong></div></> : activeStep === "大纲" ? <><div><span>章节</span><strong>5 节</strong></div><div><span>结构建议</span><strong>2 条</strong></div></> : <><div><span>字数</span><strong>2,486</strong></div><div><span>预计阅读</span><strong>8 分钟</strong></div></>}
           </div>
         </aside>
 
         <section className="editor-stage">
+          {activeStep === "创意" ? (
+            <IdeaWorkspace onNext={() => changeStep("大纲")} setToast={setToast} />
+          ) : activeStep === "大纲" ? (
+            <OutlineWorkspace onNext={() => changeStep("写作")} setToast={setToast} />
+          ) : <>
           <div className="editor-toolbar" aria-label="编辑工具栏">
             <select aria-label="段落样式" defaultValue="正文">
               <option>正文</option>
@@ -245,15 +375,32 @@ export default function Home() {
               <button className="selection-more">•••</button>
             </div>
           </div>
+          </>}
         </section>
 
         <aside className="right-panel">
+          {activeStep === "创意" ? <>
+            <div className="right-tabs stage-side-title"><button className="active">创意助手</button></div>
+            <div className="assistant-content idea-side">
+              <div className="side-hero-icon">✦</div><h3>好选题，先有清晰的冲突</h3><p>当前最值得展开的是“Agent 与 SaaS 争夺用户入口”，它兼具话题性和可论证空间。</p>
+              <div className="idea-score-list"><div><span>讨论空间</span><strong>94</strong></div><div><span>与读者相关</span><strong>91</strong></div><div><span>可展开程度</span><strong>90</strong></div></div>
+              <div className="assistant-section"><div className="section-title">还可以怎么变</div><div className="quick-grid"><button onClick={() => setToast("已生成反方观点")}><span>⇄</span> 反方观点</button><button onClick={() => setToast("已换成创业者视角")}><span>◎</span> 换个受众</button><button onClick={() => setToast("已转为案例型选题")}><span>▦</span> 加入案例</button><button onClick={() => setToast("标题更有冲突感了")}><span>↗</span> 增强冲突</button></div></div>
+            </div>
+          </> : activeStep === "大纲" ? <>
+            <div className="right-tabs stage-side-title"><button className="active">结构诊断 <span>2</span></button></div>
+            <div className="assistant-content outline-side">
+              <div className="structure-score"><span>88</span><div><strong>结构清晰</strong><p>观点递进完整，但第 3、4 节还能更具体。</p></div></div>
+              <div className="insight-card amber"><div className="insight-icon">例</div><div><strong>第四节需要具体案例</strong><p>建议从 CRM、报销和 BI 中选择两个场景。</p><button onClick={() => setToast("已在第四节加入案例提示")}> 接受建议 →</button></div></div>
+              <div className="insight-card"><div className="insight-icon blue">短</div><div><strong>第三节标题稍抽象</strong><p>可以把“能力”进一步落到可调用的 API 上。</p><button onClick={() => setToast("已生成 3 个章节标题")}> 重写标题 →</button></div></div>
+              <div className="outline-balance"><div className="section-title">篇幅分配</div>{[26,18,22,21,13].map((value, index) => <div key={index}><span>0{index + 1}</span><i><b style={{width: `${value * 3}%`}} /></i><em>{value}%</em></div>)}</div>
+            </div>
+          </> : <>
           <div className="right-tabs">
             <button className={activeTab === "suggest" ? "active" : ""} onClick={() => setActiveTab("suggest")}>AI 编辑</button>
             <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>文章体检 <span>3</span></button>
           </div>
 
-          {activeTab === "suggest" ? (
+          {activeTab === "suggest" && activeStep !== "优化" ? (
             <div className="assistant-content">
               <div className="score-card">
                 <div className="score-head">
@@ -322,6 +469,7 @@ export default function Home() {
               </button>
             </div>
           )}
+          </>}
         </aside>
       </div>
 
