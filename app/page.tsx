@@ -1,0 +1,366 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+type Suggestion = {
+  action: string;
+  before: string;
+  after: string;
+  reason: string;
+};
+
+const suggestions: Record<string, Suggestion> = {
+  natural: {
+    action: "自然化表达",
+    before: "最近 AI Agent 很火，很多公司都开始做 Agent。",
+    after:
+      "如果说过去两年，所有软件都在忙着接入 ChatGPT，那么现在，几乎每家公司都开始谈论 Agent。",
+    reason: "减少口号式表达，用具体时间对比增强开场节奏。",
+  },
+  concise: {
+    action: "更简洁",
+    before: "当入口发生变化时，SaaS 的产品形态、分发方式和商业模式，都可能随之发生变化。",
+    after: "入口一变，SaaS 的形态、分发与商业模式都会被重写。",
+    reason: "删去重复修饰，让判断更直接。",
+  },
+  impact: {
+    action: "更有冲击力",
+    before: "Agent 不一定会消灭 SaaS，但它可能改变用户进入软件的方式。",
+    after: "Agent 未必会杀死 SaaS，却可能先夺走它最重要的东西：用户入口。",
+    reason: "把核心判断前置，并建立更清晰的冲突。",
+  },
+};
+
+const outline = [
+  ["01", "Agent 正在成为新入口"],
+  ["02", "SaaS 的旧交互方式"],
+  ["03", "软件从产品变成能力"],
+  ["04", "哪些 SaaS 最先受影响"],
+  ["05", "SaaS 不会消失"],
+];
+
+export default function Home() {
+  const [activeStep, setActiveStep] = useState("写作");
+  const [activeSection, setActiveSection] = useState(0);
+  const [activeTab, setActiveTab] = useState<"suggest" | "review">("suggest");
+  const [diff, setDiff] = useState<Suggestion | null>(suggestions.natural);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [saved, setSaved] = useState("刚刚已保存");
+  const [score, setScore] = useState(84);
+  const articleRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 2400);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const runAction = (key: keyof typeof suggestions) => {
+    setDiff(suggestions[key]);
+    setSaved("正在生成建议…");
+    window.setTimeout(() => setSaved("刚刚已保存"), 650);
+  };
+
+  const acceptDiff = () => {
+    setDiff(null);
+    setScore((value) => Math.min(91, value + 2));
+    setToast("已接受修改，可随时撤销");
+  };
+
+  const jumpToSection = (index: number) => {
+    setActiveSection(index);
+    document.getElementById(`section-${index}`)?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  };
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="brand-block">
+          <div className="brand-mark">文</div>
+          <div>
+            <div className="brand-name">文炼</div>
+            <div className="brand-en">WENLIAN</div>
+          </div>
+        </div>
+
+        <div className="document-meta">
+          <button className="icon-button back-button" aria-label="返回项目">
+            ‹
+          </button>
+          <div>
+            <div className="document-title">AI Agent 不会杀死 SaaS</div>
+            <div className="save-state"><span />{saved}</div>
+          </div>
+        </div>
+
+        <div className="top-actions">
+          <button className="ghost-button" onClick={() => setToast("已创建版本 V12")}>保存版本</button>
+          <button className="preview-button" onClick={() => setPreviewOpen(true)}>
+            <span className="phone-icon">▯</span> 微信预览
+          </button>
+          <button className="export-button" onClick={() => setToast("公众号 HTML 已复制")}>复制发布稿</button>
+          <button className="avatar" aria-label="个人设置">UY</button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <aside className="left-panel">
+          <div className="flow-block">
+            <div className="panel-eyebrow">创作进度</div>
+            <div className="step-list">
+              {["创意", "大纲", "写作", "优化", "排版"].map((step, index) => {
+                const current = step === activeStep;
+                const complete = index < 2;
+                return (
+                  <button
+                    key={step}
+                    className={`step ${current ? "active" : ""}`}
+                    onClick={() => setActiveStep(step)}
+                  >
+                    <span className={`step-dot ${complete ? "complete" : ""}`}>
+                      {complete ? "✓" : index + 1}
+                    </span>
+                    <span>{step}</span>
+                    {current && <span className="step-label">当前</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="outline-block">
+            <div className="outline-header">
+              <span className="panel-eyebrow">文章结构</span>
+              <button aria-label="添加章节">＋</button>
+            </div>
+            <div className="outline-list">
+              {outline.map(([number, label], index) => (
+                <button
+                  key={number}
+                  onClick={() => jumpToSection(index)}
+                  className={`outline-item ${activeSection === index ? "active" : ""}`}
+                >
+                  <span>{number}</span>
+                  <strong>{label}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="article-stats">
+            <div><span>字数</span><strong>2,486</strong></div>
+            <div><span>预计阅读</span><strong>8 分钟</strong></div>
+          </div>
+        </aside>
+
+        <section className="editor-stage">
+          <div className="editor-toolbar" aria-label="编辑工具栏">
+            <select aria-label="段落样式" defaultValue="正文">
+              <option>正文</option>
+              <option>标题 1</option>
+              <option>标题 2</option>
+            </select>
+            <span className="toolbar-separator" />
+            <button aria-label="加粗"><b>B</b></button>
+            <button aria-label="斜体"><i>I</i></button>
+            <button aria-label="引用">“</button>
+            <span className="toolbar-separator" />
+            <button aria-label="项目列表">≡</button>
+            <button aria-label="插入链接">⌁</button>
+            <button aria-label="插入图片">▧</button>
+            <div className="toolbar-spacer" />
+            <button className="more-button" aria-label="更多操作">•••</button>
+          </div>
+
+          <div className="paper-wrap">
+            <article className="article-paper" ref={articleRef}>
+              <div className="article-kicker">行业观察 · AI 产品</div>
+              <h1 contentEditable suppressContentEditableWarning>
+                AI Agent 不会杀死 SaaS，<br />但会先夺走它的入口
+              </h1>
+              <p className="article-deck" contentEditable suppressContentEditableWarning>
+                当用户不再直接打开软件，而是让 Agent 代替自己完成工作，SaaS 真正需要重新思考的，或许不是功能，而是自己在价值链中的位置。
+              </p>
+              <div className="byline"><span className="author-dot">炼</span> 文炼研究室 <i /> 2026.08.09</div>
+
+              <section id="section-0" onClick={() => setActiveSection(0)}>
+                <h2>Agent 正在成为新的软件入口</h2>
+                <p contentEditable suppressContentEditableWarning>
+                  最近 AI Agent 很火，很多公司都开始做 Agent。
+                </p>
+
+                {diff && (
+                  <div className="diff-card">
+                    <div className="diff-topline">
+                      <div><span className="spark">✦</span> AI 修改建议 <b>{diff.action}</b></div>
+                      <span className="diff-status">未应用</span>
+                    </div>
+                    <div className="diff-content">
+                      <p className="removed"><span>−</span>{diff.before}</p>
+                      <p className="added"><span>＋</span>{diff.after}</p>
+                    </div>
+                    <div className="diff-reason">{diff.reason}</div>
+                    <div className="diff-actions">
+                      <button className="accept" onClick={acceptDiff}>✓ 接受修改</button>
+                      <button onClick={() => setDiff(null)}>拒绝</button>
+                      <button onClick={() => runAction("impact")}>↻ 换一个</button>
+                    </div>
+                  </div>
+                )}
+
+                <p contentEditable suppressContentEditableWarning>
+                  但“所有公司都在做”并不是关键。真正值得关注的是：我们与软件交互的方式正在发生一次根本变化。
+                </p>
+                <blockquote>
+                  过去，用户寻找并操作功能。未来，Agent 理解意图，再去调用软件能力。
+                </blockquote>
+              </section>
+
+              <section id="section-1" onClick={() => setActiveSection(1)}>
+                <h2>SaaS 的旧交互方式</h2>
+                <p contentEditable suppressContentEditableWarning>
+                  过去二十年，SaaS 构建在一条稳定的路径上：用户进入软件，学习界面，找到功能，再完成任务。产品体验决定了用户是否愿意留下。
+                </p>
+              </section>
+
+              <section id="section-2" onClick={() => setActiveSection(2)}>
+                <h2>软件正在从“产品”变成“能力”</h2>
+                <p contentEditable suppressContentEditableWarning>
+                  当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。它更像一组可靠、可调用的服务，在正确的时候给出正确结果。
+                </p>
+              </section>
+
+              <div className="page-end">— 继续写作 —</div>
+            </article>
+
+            <div className="selection-menu">
+              <span>✦ AI 编辑</span>
+              <button onClick={() => runAction("concise")}>更简洁</button>
+              <button onClick={() => runAction("impact")}>更有冲击力</button>
+              <button onClick={() => runAction("natural")}>更自然</button>
+              <button className="selection-more">•••</button>
+            </div>
+          </div>
+        </section>
+
+        <aside className="right-panel">
+          <div className="right-tabs">
+            <button className={activeTab === "suggest" ? "active" : ""} onClick={() => setActiveTab("suggest")}>AI 编辑</button>
+            <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>文章体检 <span>3</span></button>
+          </div>
+
+          {activeTab === "suggest" ? (
+            <div className="assistant-content">
+              <div className="score-card">
+                <div className="score-head">
+                  <div>
+                    <span className="panel-eyebrow">文章完成度</span>
+                    <strong>{score}<small>/100</small></strong>
+                  </div>
+                  <div className="score-ring" style={{ "--score": `${score * 3.6}deg` } as React.CSSProperties}><span>{score}</span></div>
+                </div>
+                <div className="score-bars">
+                  <div><span>结构</span><i><b style={{ width: "86%" }} /></i><em>86</em></div>
+                  <div><span>可读性</span><i><b style={{ width: "91%" }} /></i><em>91</em></div>
+                  <div><span>自然度</span><i><b style={{ width: "75%" }} /></i><em>75</em></div>
+                </div>
+              </div>
+
+              <div className="assistant-section">
+                <div className="section-title"><span className="spark">✦</span> 当前章节建议</div>
+                <div className="insight-card amber">
+                  <div className="insight-icon">例</div>
+                  <div>
+                    <strong>增加一个具体场景</strong>
+                    <p>连续出现三个抽象判断，建议用“报销软件”或“CRM”补充说明。</p>
+                    <button onClick={() => setToast("已插入案例占位符")}>生成案例占位 <span>→</span></button>
+                  </div>
+                </div>
+                <div className="insight-card">
+                  <div className="insight-icon blue">短</div>
+                  <div>
+                    <strong>这一段可以更紧凑</strong>
+                    <p>预计可减少 46 字，同时保留完整观点。</p>
+                    <button onClick={() => runAction("concise")}>查看修改 <span>→</span></button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="assistant-section quick-section">
+                <div className="section-title">快捷操作</div>
+                <div className="quick-grid">
+                  <button onClick={() => runAction("concise")}><span>↘</span> 压缩本段</button>
+                  <button onClick={() => setToast("已生成续写草稿")}><span>＋</span> 继续写</button>
+                  <button onClick={() => runAction("natural")}><span>≈</span> 自然化</button>
+                  <button onClick={() => setActiveTab("review")}><span>⌕</span> 调整逻辑</button>
+                </div>
+              </div>
+
+              <div className="assistant-input">
+                <textarea placeholder="告诉 AI 你想怎么修改…" aria-label="向 AI 描述修改要求" />
+                <div><span>基于当前章节</span><button onClick={() => setToast("AI 正在阅读当前章节")}>↑</button></div>
+              </div>
+            </div>
+          ) : (
+            <div className="review-content">
+              <div className="review-summary">
+                <span className="review-score">84</span>
+                <div><strong>整体已经接近可发布</strong><p>还有 3 个问题值得处理</p></div>
+              </div>
+              <button className="review-issue high" onClick={() => jumpToSection(0)}>
+                <span>重要</span><strong>开头进入主题较慢</strong><p>核心判断在第 3 段才出现，建议提前。</p><i>定位到原文 →</i>
+              </button>
+              <button className="review-issue" onClick={() => jumpToSection(2)}>
+                <span>建议</span><strong>抽象观点连续出现</strong><p>第三节缺少具体产品案例。</p><i>定位到原文 →</i>
+              </button>
+              <button className="review-issue" onClick={() => runAction("natural")}>
+                <span>表达</span><strong>连接词略显模板化</strong><p>“值得注意的是”重复出现 3 次。</p><i>自然化表达 →</i>
+              </button>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {previewOpen && (
+        <div className="preview-overlay" onMouseDown={(event) => event.target === event.currentTarget && setPreviewOpen(false)}>
+          <div className="preview-dialog">
+            <div className="preview-sidebar">
+              <div>
+                <span className="panel-eyebrow">微信排版预览</span>
+                <h3>接近真实发布，<br />再做最后一次检查。</h3>
+                <p>当前使用「文炼·极简」主题，正文样式已转换为公众号兼容格式。</p>
+              </div>
+              <div className="style-options">
+                <label>正文字号 <b>16 px</b></label>
+                <label>行间距 <b>1.8</b></label>
+                <label>主题色 <span className="color-dot" /></label>
+              </div>
+              <button onClick={() => { setPreviewOpen(false); setToast("公众号 HTML 已复制"); }}>复制公众号 HTML</button>
+            </div>
+            <div className="phone-frame">
+              <div className="phone-speaker" />
+              <div className="wechat-bar"><span>‹</span><strong>公众号文章预览</strong><span>•••</span></div>
+              <div className="wechat-article">
+                <h1>AI Agent 不会杀死 SaaS，但会先夺走它的入口</h1>
+                <div className="wechat-meta">文炼研究室　2026年8月9日</div>
+                <p className="wechat-lead">当用户不再直接打开软件，而是让 Agent 代替自己完成工作，SaaS 真正需要重新思考的，或许不是功能，而是自己在价值链中的位置。</p>
+                <h2>Agent 正在成为新的软件入口</h2>
+                <p>如果说过去两年，所有软件都在忙着接入 ChatGPT，那么现在，几乎每家公司都开始谈论 Agent。</p>
+                <blockquote>过去，用户寻找并操作功能。未来，Agent 理解意图，再去调用软件能力。</blockquote>
+                <h2>SaaS 的旧交互方式</h2>
+                <p>过去二十年，SaaS 构建在一条稳定的路径上：用户进入软件，学习界面，找到功能，再完成任务。</p>
+              </div>
+            </div>
+            <button className="close-preview" onClick={() => setPreviewOpen(false)} aria-label="关闭预览">×</button>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast"><span>✓</span>{toast}</div>}
+    </main>
+  );
+}
