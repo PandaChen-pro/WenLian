@@ -152,6 +152,71 @@ function OutlineWorkspace({ onNext, setToast }: { onNext: () => void; setToast: 
   );
 }
 
+function DraftGenerating() {
+  return (
+    <div className="draft-generating">
+      <div className="draft-generation-card">
+        <div className="generation-mark">✦</div>
+        <span className="stage-number">03 / 写作</span>
+        <h1>AI 正在根据大纲生成初稿</h1>
+        <p>文炼正在读取 Brief、核心观点和 5 个章节，先完成一版可编辑的文稿。</p>
+        <div className="generation-progress"><i><b /></i><span>正在生成第 4 节…</span><strong>78%</strong></div>
+        <div className="generation-sections">
+          <div className="done"><span>✓</span><strong>开头：Agent 正在成为新入口</strong><em>已完成</em></div>
+          <div className="done"><span>✓</span><strong>SaaS 的旧交互方式</strong><em>已完成</em></div>
+          <div className="done"><span>✓</span><strong>软件从“产品”变成“能力”</strong><em>已完成</em></div>
+          <div className="working"><span>✦</span><strong>哪些 SaaS 最先受到影响</strong><em>生成中</em></div>
+          <div><span>5</span><strong>SaaS 不会消失</strong><em>等待</em></div>
+        </div>
+        <div className="generation-footnote">不会自动添加未经验证的数据与事实
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ContextChat({ mode, onApply }: { mode: "outline" | "writing"; onApply: () => void }) {
+  const isOutline = mode === "outline";
+  const scopes = isOutline ? ["当前章节", "整个大纲"] : ["选中文字", "当前章节", "整篇文章"];
+  const [scope, setScope] = useState(scopes[isOutline ? 1 : 1]);
+  const [input, setInput] = useState("");
+  const [request, setRequest] = useState(isOutline ? "第三节太抽象，拆成两节，先讲入口，再讲能力。" : "这一节太抽象，用报销软件举个例子，但不要虚构数据。");
+  const [proposal, setProposal] = useState(true);
+
+  const send = () => {
+    const value = input.trim();
+    if (!value) return;
+    setRequest(value);
+    setInput("");
+    setProposal(true);
+  };
+
+  return (
+    <div className="context-chat">
+      <div className="chat-heading"><div><span className="spark">✦</span><strong>{isOutline ? "与 AI 调整大纲" : "与 AI 一起改稿"}</strong></div><span className="context-badge">已读取全文</span></div>
+      <div className="scope-row"><span>作用范围</span><div>{scopes.map((item) => <button key={item} className={scope === item ? "active" : ""} onClick={() => setScope(item)}>{item}</button>)}</div></div>
+      <div className="chat-thread">
+        <div className="chat-message user"><span>{request}</span></div>
+        {proposal && <div className="chat-message ai">
+          <div className="ai-avatar">文</div>
+          <div><p>{isOutline ? "可以。我会把原第 3 节拆成两个递进章节，后面章节顺延，预计多 280 字。" : "可以。我会用“员工提交报销”的交互路径来说明，不新增任何外部数据。"}</p>
+            <div className={`chat-proposal ${isOutline ? "structure" : "copy"}`}>
+              <div><span>−</span>{isOutline ? "03 软件从“产品”变成“能力”" : "当 Agent 成为中间层，软件不再需要把每一种能力都包装成复杂页面。"}</div>
+              <div><span>＋</span>{isOutline ? "03 Agent 如何夺走软件入口" : "过去，员工需要打开报销软件、找到表单，再逐项填写。当 Agent 成为入口，用户只需要说出意图。"}</div>
+              {isOutline && <div><span>＋</span>04 软件为什么会变成可调用能力</div>}
+            </div>
+            <div className="proposal-actions"><button className="accept" onClick={() => { onApply(); setProposal(false); }}>✓ 接受修改</button><button onClick={() => setProposal(false)}>拒绝</button><button onClick={() => setRequest(request + " 再换一个版本。")}>↻ 重新生成</button></div>
+          </div>
+        </div>}
+      </div>
+      <div className="chat-composer">
+        <textarea value={input} onChange={(event) => setInput(event.target.value)} placeholder={isOutline ? "例如：合并第二、三节，把结论提前…" : "例如：这一节更具体一点，但保留我的判断…"} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); } }} />
+        <div><span>{scope} · Enter 发送</span><button onClick={send} aria-label="发送给 AI">↑</button></div>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   const [activeStep, setActiveStep] = useState("创意");
   const [activeSection, setActiveSection] = useState(0);
@@ -161,6 +226,7 @@ export default function Home() {
   const [toast, setToast] = useState("");
   const [saved, setSaved] = useState("刚刚已保存");
   const [score, setScore] = useState(84);
+  const [draftStatus, setDraftStatus] = useState<"idle" | "generating" | "ready">("idle");
   const articleRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -168,6 +234,15 @@ export default function Home() {
     const timer = window.setTimeout(() => setToast(""), 2400);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (draftStatus !== "generating") return;
+    const timer = window.setTimeout(() => {
+      setDraftStatus("ready");
+      setToast("初稿已生成，可以开始编辑了");
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [draftStatus]);
 
   const runAction = (key: keyof typeof suggestions) => {
     setDiff(suggestions[key]);
@@ -192,7 +267,10 @@ export default function Home() {
   const changeStep = (step: string) => {
     setActiveStep(step);
     if (step === "优化") setActiveTab("review");
-    if (step === "写作") setActiveTab("suggest");
+    if (step === "写作") {
+      setActiveTab("suggest");
+      if (draftStatus === "idle") setDraftStatus("generating");
+    }
   };
 
   return (
@@ -287,7 +365,10 @@ export default function Home() {
             <IdeaWorkspace onNext={() => changeStep("大纲")} setToast={setToast} />
           ) : activeStep === "大纲" ? (
             <OutlineWorkspace onNext={() => changeStep("写作")} setToast={setToast} />
+          ) : activeStep === "写作" && draftStatus === "generating" ? (
+            <DraftGenerating />
           ) : <>
+          {activeStep === "写作" && <div className="draft-ready-strip"><span><b>✓</b> AI 已根据大纲生成初稿</span><div><em>5 个章节 · 2,486 字</em><button onClick={() => setDraftStatus("generating")}>↻ 重新生成</button></div></div>}
           <div className="editor-toolbar" aria-label="编辑工具栏">
             <select aria-label="段落样式" defaultValue="正文">
               <option>正文</option>
@@ -393,6 +474,7 @@ export default function Home() {
               <div className="insight-card amber"><div className="insight-icon">例</div><div><strong>第四节需要具体案例</strong><p>建议从 CRM、报销和 BI 中选择两个场景。</p><button onClick={() => setToast("已在第四节加入案例提示")}> 接受建议 →</button></div></div>
               <div className="insight-card"><div className="insight-icon blue">短</div><div><strong>第三节标题稍抽象</strong><p>可以把“能力”进一步落到可调用的 API 上。</p><button onClick={() => setToast("已生成 3 个章节标题")}> 重写标题 →</button></div></div>
               <div className="outline-balance"><div className="section-title">篇幅分配</div>{[26,18,22,21,13].map((value, index) => <div key={index}><span>0{index + 1}</span><i><b style={{width: `${value * 3}%`}} /></i><em>{value}%</em></div>)}</div>
+              <ContextChat mode="outline" onApply={() => setToast("大纲已更新，可随时撤销")} />
             </div>
           </> : <>
           <div className="right-tabs">
@@ -447,10 +529,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="assistant-input">
-                <textarea placeholder="告诉 AI 你想怎么修改…" aria-label="向 AI 描述修改要求" />
-                <div><span>基于当前章节</span><button onClick={() => setToast("AI 正在阅读当前章节")}>↑</button></div>
-              </div>
+              <ContextChat mode="writing" onApply={() => { runAction("natural"); setToast("修改建议已放到正文 Diff 中"); }} />
             </div>
           ) : (
             <div className="review-content">
