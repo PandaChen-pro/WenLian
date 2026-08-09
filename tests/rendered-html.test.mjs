@@ -78,3 +78,14 @@ test("keeps the desktop writing canvas independently scrollable", async () => {
   assert.match(css, /\.editor-stage\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.paper-wrap\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
 });
+
+test("shows progress feedback for writing quick actions", async () => {
+  const [page, css] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(page, /AI 正在\{aiAction\}/);
+  assert.match(page, /aria-busy=\{Boolean\(aiAction\)\}/);
+  assert.match(page, /已生成，请查看正文 Diff/);
+  assert.match(css, /\.operation-feedback/);
+});

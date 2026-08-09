@@ -285,6 +285,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 .selection-menu span { padding: 0 8px; color: #dbe2c9; font-size: 10px; font-weight: 650; }
 .selection-menu button { border: 0; border-radius: 6px; background: transparent; color: #ecece9; padding: 7px 9px; font-size: 9px; cursor: pointer; }
 .selection-menu button:hover { background: #494b43; }
+.selection-menu button:disabled { opacity: .55; cursor: wait; }
 
 .right-panel { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 .right-tabs { height: 48px; flex: none; padding: 0 18px; display: flex; gap: 23px; align-items: stretch; border-bottom: 1px solid var(--line); }
@@ -317,7 +318,11 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .quick-grid button { display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 8px; background: white; padding: 9px; font-size: 9px; cursor: pointer; text-align: left; }
 .quick-grid button:hover { border-color: #bfc4b1; background: #f9faf5; }
+.quick-grid button:disabled, .insight-card button:disabled, .diff-actions button:disabled { opacity: .55; cursor: wait; }
 .quick-grid span { color: var(--olive); font-size: 12px; }
+.operation-feedback { display: flex; align-items: center; gap: 8px; margin: 7px 0 9px; padding: 8px 10px; border: 1px solid #dce1cf; border-radius: 8px; background: #f4f7ed; color: #60694e; font-size: 9px; }
+.operation-feedback > span { width: 10px; height: 10px; flex: none; border: 2px solid #c7ceba; border-top-color: var(--olive); border-radius: 50%; animation: operation-spin .75s linear infinite; }
+@keyframes operation-spin { to { transform: rotate(360deg); } }
 .assistant-input { margin-top: 21px; border: 1px solid #d8d9d2; border-radius: 10px; overflow: hidden; background: white; }
 .assistant-input textarea { width: 100%; height: 63px; resize: none; border: 0; padding: 11px; font-size: 9px; color: #555; }
 .assistant-input textarea:focus { outline: 0; }
@@ -401,6 +406,8 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, [contentedit
 .save-provider { border: 1px solid var(--olive); background: var(--olive); color: white; font-weight: 700; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 150; background: #272921; color: white; border-radius: 9px; padding: 10px 15px; font-size: 11px; box-shadow: 0 8px 28px rgba(25,26,22,.22); animation: toast-in .22s ease; }
 .toast span { color: #b9c69a; margin-right: 8px; }
+.toast.pending span { display: inline-grid; width: 14px; height: 14px; place-items: center; border: 1px solid #8f987c; border-radius: 50%; animation: operation-spin 1s linear infinite; }
+.toast.error span { color: #f0b28a; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 
 @media (max-width: 1120px) {

@@ -403,6 +403,7 @@ export default function Home() {
   const [diff, setDiff] = useState<Suggestion | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const [aiAction, setAiAction] = useState<string | null>(null);
   const [saved, setSaved] = useState("正在连接文章数据…");
   const [draftStatus, setDraftStatus] = useState<"idle" | "generating" | "ready">("idle");
   const [articleId, setArticleId] = useState<string | null>(null);
@@ -478,6 +479,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!toast) return;
+    if (toast.includes("正在") || toast.includes("处理中") || toast.includes("生成中")) return;
     const timer = window.setTimeout(() => setToast(""), 2400);
     return () => window.clearTimeout(timer);
   }, [toast]);
@@ -521,6 +523,9 @@ export default function Home() {
 
   const requestRewrite = async (action: string, instruction: string) => {
     if (!provider.apiKey) return needProvider();
+    if (aiAction) return;
+    setAiAction(action);
+    setToast(`${action}：AI 正在处理…`);
     setSaved("正在生成建议…");
     try {
       const response = await fetch("/api/ai", {
@@ -541,9 +546,12 @@ export default function Home() {
       if (!removed || !added) throw new Error("模型未返回可用的 Diff");
       setDiff({ action, before: removed, after: added, reason: payload.summary });
       setSaved("刚刚已保存");
+      setToast(`${action}已生成，请查看正文 Diff`);
     } catch (error) {
       setSaved("刚刚已保存");
       setToast(error instanceof Error ? error.message : "改写失败");
+    } finally {
+      setAiAction(null);
     }
   };
 
@@ -700,6 +708,9 @@ export default function Home() {
     void persistArticle({ status });
   };
 
+  const toastPending = toast.includes("正在") || toast.includes("处理中") || toast.includes("生成中");
+  const toastError = /(失败|错误|无法|不可用|请先)/.test(toast);
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -835,7 +846,7 @@ export default function Home() {
                       <div className="diff-topline"><div><span className="spark">✦</span> AI 修改建议 <b>{diff.action}</b></div><span className="diff-status">未应用</span></div>
                       <div className="diff-content"><p className="removed"><span>−</span>{diff.before}</p><p className="added"><span>＋</span>{diff.after}</p></div>
                       <div className="diff-reason">{diff.reason}</div>
-                      <div className="diff-actions"><button className="accept" onClick={acceptDiff}>✓ 接受修改</button><button onClick={() => setDiff(null)}>拒绝</button><button onClick={() => void runAction("impact")}>↻ 换一个</button></div>
+                      <div className="diff-actions"><button className="accept" onClick={acceptDiff}>✓ 接受修改</button><button onClick={() => setDiff(null)}>拒绝</button><button disabled={Boolean(aiAction)} onClick={() => void runAction("impact")}>↻ {aiAction ? "生成中…" : "换一个"}</button></div>
                     </div>
                   )}
                 </section>
@@ -860,7 +871,7 @@ export default function Home() {
                     <div className="diff-actions">
                       <button className="accept" onClick={acceptDiff}>✓ 接受修改</button>
                       <button onClick={() => setDiff(null)}>拒绝</button>
-                      <button onClick={() => runAction("impact")}>↻ 换一个</button>
+                      <button disabled={Boolean(aiAction)} onClick={() => void runAction("impact")}>↻ {aiAction ? "生成中…" : "换一个"}</button>
                     </div>
                   </div>
                 )}
@@ -891,11 +902,11 @@ export default function Home() {
               <div className="page-end">— 继续写作 —</div>
             </article>
 
-            <div className="selection-menu">
+            <div className="selection-menu" aria-busy={Boolean(aiAction)}>
               <span>✦ AI 编辑</span>
-              <button onClick={() => runAction("concise")}>更简洁</button>
-              <button onClick={() => runAction("impact")}>更有冲击力</button>
-              <button onClick={() => runAction("natural")}>更自然</button>
+              <button disabled={Boolean(aiAction)} onClick={() => void runAction("concise")}>{aiAction === "更简洁" ? "处理中…" : "更简洁"}</button>
+              <button disabled={Boolean(aiAction)} onClick={() => void runAction("impact")}>{aiAction === "更有冲击力" ? "处理中…" : "更有冲击力"}</button>
+              <button disabled={Boolean(aiAction)} onClick={() => void runAction("natural")}>{aiAction === "自然化表达" ? "处理中…" : "更自然"}</button>
               <button className="selection-more">•••</button>
             </div>
           </div>
@@ -934,7 +945,7 @@ export default function Home() {
                   <div>
                     <strong>让 AI 补充具体场景</strong>
                     <p>会基于当前正文生成可审核的 Diff，不会自动虚构数据。</p>
-                    <button onClick={() => void requestRewrite("补充案例", "在当前章节加入一个明确标注为待核实的案例占位，不虚构数据")}>生成案例占位 <span>→</span></button>
+                    <button disabled={Boolean(aiAction)} onClick={() => void requestRewrite("补充案例", "在当前章节加入一个明确标注为待核实的案例占位，不虚构数据")}>{aiAction === "补充案例" ? "AI 正在处理…" : "生成案例占位"} <span>→</span></button>
                   </div>
                 </div>
                 <div className="insight-card">
@@ -942,18 +953,19 @@ export default function Home() {
                   <div>
                     <strong>让 AI 压缩当前内容</strong>
                     <p>只在模型返回原文与新文后展示修改建议。</p>
-                    <button onClick={() => runAction("concise")}>查看修改 <span>→</span></button>
+                    <button disabled={Boolean(aiAction)} onClick={() => void runAction("concise")}>{aiAction === "更简洁" ? "AI 正在处理…" : "查看修改"} <span>→</span></button>
                   </div>
                 </div>
               </div>
 
               <div className="assistant-section quick-section">
                 <div className="section-title">快捷操作</div>
-                <div className="quick-grid">
-                  <button onClick={() => runAction("concise")}><span>↘</span> 压缩本段</button>
-                  <button onClick={() => void requestRewrite("续写当前章节", "顺着当前章节续写一段，保持原观点和语气，不虚构事实")}><span>＋</span> 继续写</button>
-                  <button onClick={() => runAction("natural")}><span>≈</span> 自然化</button>
-                  <button onClick={() => { setActiveTab("review"); void reviewArticle(); }}><span>⌕</span> 调整逻辑</button>
+                {aiAction && <div className="operation-feedback" role="status" aria-live="polite"><span />AI 正在{aiAction}，请稍候…</div>}
+                <div className="quick-grid" aria-busy={Boolean(aiAction)}>
+                  <button disabled={Boolean(aiAction)} onClick={() => void runAction("concise")}><span>↘</span> {aiAction === "更简洁" ? "压缩中…" : "压缩本段"}</button>
+                  <button disabled={Boolean(aiAction)} onClick={() => void requestRewrite("续写当前章节", "顺着当前章节续写一段，保持原观点和语气，不虚构事实")}><span>＋</span> {aiAction === "续写当前章节" ? "续写中…" : "继续写"}</button>
+                  <button disabled={Boolean(aiAction)} onClick={() => void runAction("natural")}><span>≈</span> {aiAction === "自然化表达" ? "优化中…" : "自然化"}</button>
+                  <button disabled={reviewing || Boolean(aiAction)} onClick={() => { setActiveTab("review"); void reviewArticle(); }}><span>⌕</span> {reviewing ? "检查中…" : "调整逻辑"}</button>
                 </div>
               </div>
 
@@ -1016,7 +1028,7 @@ export default function Home() {
 
       {settingsOpen && <ProviderSettings current={provider} onSave={saveProvider} onClose={() => setSettingsOpen(false)} />}
 
-      {toast && <div className="toast"><span>✓</span>{toast}</div>}
+      {toast && <div className={`toast ${toastPending ? "pending" : toastError ? "error" : "success"}`} role="status" aria-live="polite"><span>{toastPending ? "…" : toastError ? "!" : "✓"}</span>{toast}</div>}
     </main>
   );
 }
