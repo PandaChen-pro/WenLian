@@ -89,3 +89,11 @@ test("shows progress feedback for writing quick actions", async () => {
   assert.match(page, /已生成，请查看正文 Diff/);
   assert.match(css, /\.operation-feedback/);
 });
+
+test("connects the editor back button to the persisted project list", async () => {
+  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /aria-label="返回项目" onClick=\{\(\) => setWorkspaceMode\("projects"\)\}/);
+  assert.match(page, /className="project-grid"/);
+  assert.match(page, /fetch\(`\/api\/articles\/\$\{project\.id\}`\)/);
+  assert.match(page, /＋ 新建文章/);
+});

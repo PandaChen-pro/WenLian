@@ -12,7 +12,10 @@ type Suggestion = {
 type PersistedArticle = {
   id: string;
   title: string;
+  idea?: string;
   status: string;
+  outline_json?: string;
+  content?: string;
   revision: number;
   updated_at: string;
 };
@@ -110,9 +113,9 @@ const ideaCards: IdeaCandidate[] = [
   },
 ];
 
-function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void }) {
+function IdeaWorkspace({ onNext, setToast, provider, onNeedProvider, initialIdea }: { onNext: (idea: string, title: string) => void; setToast: (message: string) => void; provider: ProviderConfig; onNeedProvider: () => void; initialIdea: string }) {
   const [selected, setSelected] = useState(0);
-  const [prompt, setPrompt] = useState("最近 AI Agent 特别火，我想写写它对 SaaS 产品形态的影响。");
+  const [prompt, setPrompt] = useState(initialIdea);
   const [cards, setCards] = useState([...ideaCards]);
   const [generating, setGenerating] = useState(false);
 
@@ -397,6 +400,10 @@ function ProviderSettings({ current, onSave, onClose }: { current: ProviderConfi
 }
 
 export default function Home() {
+  const [workspaceMode, setWorkspaceMode] = useState<"editor" | "projects">("editor");
+  const [articles, setArticles] = useState<PersistedArticle[]>([]);
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
+  const [creatingProject, setCreatingProject] = useState(false);
   const [activeStep, setActiveStep] = useState("创意");
   const [activeSection, setActiveSection] = useState(0);
   const [activeTab, setActiveTab] = useState<"suggest" | "review">("suggest");
@@ -428,6 +435,7 @@ export default function Home() {
         const listResponse = await fetch("/api/articles");
         if (!listResponse.ok) throw new Error("Unable to load articles");
         const listPayload = await listResponse.json() as { articles: PersistedArticle[] };
+        if (!cancelled) setArticles(listPayload.articles);
         let article = listPayload.articles[0];
         if (!article) {
           const createResponse = await fetch("/api/articles", {
@@ -441,6 +449,7 @@ export default function Home() {
           });
           if (!createResponse.ok) throw new Error("Unable to create article");
           article = (await createResponse.json() as { article: PersistedArticle }).article;
+          if (!cancelled) setArticles([article]);
         }
         if (!cancelled) {
           setArticleId(article.id);
@@ -496,6 +505,7 @@ export default function Home() {
       if (!response.ok) throw new Error("Save failed");
       const payload = await response.json() as { article: PersistedArticle };
       setRevision(payload.article.revision);
+      setArticles((items) => [payload.article, ...items.filter((item) => item.id !== payload.article.id)]);
       setSaved("刚刚已保存");
     } catch {
       setSaved("保存失败 · 点击重试");
@@ -690,6 +700,83 @@ export default function Home() {
     setToast("大纲变更已应用并保存");
   };
 
+  const openProject = async (project: PersistedArticle) => {
+    if (openingProjectId) return;
+    setOpeningProjectId(project.id);
+    try {
+      const response = await fetch(`/api/articles/${project.id}`);
+      const payload = await response.json() as { article?: PersistedArticle; error?: string };
+      if (!response.ok || !payload.article) throw new Error(payload.error || "文章打开失败");
+      const article = payload.article;
+      let storedOutline = outline.map((section) => [...section]);
+      let storedDraft: GeneratedDraft | null = null;
+      try {
+        const parsedOutline = JSON.parse(article.outline_json || "[]") as string[][];
+        if (Array.isArray(parsedOutline) && parsedOutline.length > 0) storedOutline = parsedOutline;
+      } catch { /* Keep the default outline when legacy data is not JSON. */ }
+      try {
+        const parsedDraft = JSON.parse(article.content || "null") as GeneratedDraft | null;
+        if (parsedDraft?.title && Array.isArray(parsedDraft.sections)) storedDraft = parsedDraft;
+      } catch { /* Plain-text legacy content remains available in D1. */ }
+
+      const step = ({ idea: "创意", outline: "大纲", draft: "写作", editing: "优化" } as Record<string, string>)[article.status] || "创意";
+      setArticleId(article.id);
+      setRevision(article.revision);
+      setBriefTitle(article.title);
+      setBriefIdea(article.idea || "");
+      setCurrentOutline(storedOutline);
+      setOutlineGenerated(article.status !== "idea");
+      setGeneratedDraft(storedDraft);
+      setDraftStatus(storedDraft ? "ready" : "idle");
+      setActiveStep(step);
+      setActiveTab(step === "优化" ? "review" : "suggest");
+      setDiff(null);
+      setReviewIssues([]);
+      setReviewSummary("");
+      setSaved("已从工作区加载");
+      setWorkspaceMode("editor");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "文章打开失败");
+    } finally {
+      setOpeningProjectId(null);
+    }
+  };
+
+  const createProject = async () => {
+    if (creatingProject) return;
+    setCreatingProject(true);
+    try {
+      const response = await fetch("/api/articles", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "未命名文章", idea: "", outline_json: "[]" }),
+      });
+      const payload = await response.json() as { article?: PersistedArticle; error?: string };
+      if (!response.ok || !payload.article) throw new Error(payload.error || "新建文章失败");
+      const article = payload.article;
+      setArticles((items) => [article, ...items]);
+      setArticleId(article.id);
+      setRevision(article.revision);
+      setBriefTitle(article.title);
+      setBriefIdea("");
+      setCurrentOutline(outline.map((section) => [...section]));
+      setOutlineGenerated(false);
+      setGeneratedDraft(null);
+      setDraftStatus("idle");
+      setActiveStep("创意");
+      setActiveTab("suggest");
+      setDiff(null);
+      setReviewIssues([]);
+      setReviewSummary("");
+      setSaved("新文章已创建");
+      setWorkspaceMode("editor");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "新建文章失败");
+    } finally {
+      setCreatingProject(false);
+    }
+  };
+
   const changeStep = (step: string) => {
     if (step === "大纲" && !provider.apiKey) return needProvider();
     if (step === "写作" && draftStatus === "idle" && !provider.apiKey) return needProvider();
@@ -711,6 +798,30 @@ export default function Home() {
   const toastPending = toast.includes("正在") || toast.includes("处理中") || toast.includes("生成中");
   const toastError = /(失败|错误|无法|不可用|请先)/.test(toast);
 
+  if (workspaceMode === "projects") {
+    const statusLabels: Record<string, string> = { idea: "创意", outline: "大纲", draft: "写作", editing: "优化" };
+    return (
+      <main className="projects-shell">
+        <header className="projects-topbar">
+          <div className="brand-block"><div className="brand-mark">文</div><div><div className="brand-name">文炼</div><div className="brand-en">WENLIAN</div></div></div>
+          <div className="projects-actions"><span>{articles.length} 篇文章</span><button className="new-project-button" disabled={creatingProject} onClick={() => void createProject()}>{creatingProject ? "创建中…" : "＋ 新建文章"}</button><button className="avatar" aria-label="个人设置">UY</button></div>
+        </header>
+        <section className="projects-content">
+          <div className="projects-heading"><span className="panel-eyebrow">WENLIAN WORKSPACE</span><h1>我的文章</h1><p>继续上次的创作，或从一个新想法开始。</p></div>
+          {articles.length > 0 ? <div className="project-grid">
+            {articles.map((article) => <button className="project-card" key={article.id} disabled={Boolean(openingProjectId)} onClick={() => void openProject(article)}>
+              <div className="project-card-top"><span>{statusLabels[article.status] || "创意"}</span><em>V{article.revision}</em></div>
+              <h2>{article.title || "未命名文章"}</h2>
+              <p>{article.idea || "暂无创作想法，打开后即可开始。"}</p>
+              <div className="project-card-foot"><span>更新于 {new Date(article.updated_at.replace(" ", "T") + "Z").toLocaleDateString("zh-CN")}</span><strong>{openingProjectId === article.id ? "正在打开…" : "继续创作 →"}</strong></div>
+            </button>)}
+          </div> : <div className="projects-empty"><span>文</span><h2>还没有文章</h2><p>创建第一篇文章，从创意阶段开始。</p><button onClick={() => void createProject()}>＋ 新建文章</button></div>}
+        </section>
+        {toast && <div className={`toast ${toastPending ? "pending" : toastError ? "error" : "success"}`} role="status" aria-live="polite"><span>{toastPending ? "…" : toastError ? "!" : "✓"}</span>{toast}</div>}
+      </main>
+    );
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -723,11 +834,11 @@ export default function Home() {
         </div>
 
         <div className="document-meta">
-          <button className="icon-button back-button" aria-label="返回项目">
+          <button className="icon-button back-button" aria-label="返回项目" onClick={() => setWorkspaceMode("projects")}>
             ‹
           </button>
           <div>
-            <div className="document-title">AI Agent 不会杀死 SaaS</div>
+            <div className="document-title">{briefTitle}</div>
             <div className="save-state"><span />{saved}</div>
           </div>
         </div>
@@ -801,7 +912,7 @@ export default function Home() {
 
         <section className="editor-stage">
           {activeStep === "创意" ? (
-            <IdeaWorkspace onNext={async (idea, title) => { if (!provider.apiKey) return needProvider(); setBriefIdea(idea); setBriefTitle(title); const generated = await generateOutlineFor(idea, title); if (generated) { setActiveStep("大纲"); void persistArticle({ status: "outline" }); } }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
+            <IdeaWorkspace initialIdea={briefIdea} onNext={async (idea, title) => { if (!provider.apiKey) return needProvider(); setBriefIdea(idea); setBriefTitle(title); const generated = await generateOutlineFor(idea, title); if (generated) { setActiveStep("大纲"); void persistArticle({ status: "outline" }); } }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
           ) : activeStep === "大纲" ? (
             <OutlineWorkspace idea={briefIdea} title={briefTitle} sections={currentOutline} onSectionsChange={setCurrentOutline} onNext={async (sections) => { setCurrentOutline(sections); await persistArticle({ outline_json: JSON.stringify(sections) }); changeStep("写作"); }} setToast={setToast} provider={provider} onNeedProvider={needProvider} />
           ) : activeStep === "写作" && draftStatus === "generating" ? (
